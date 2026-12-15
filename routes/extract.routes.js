@@ -47,8 +47,11 @@ const JSON_SCHEMA = {
 function resolveProvider(userApiKey) {
   const cleanUserKey = (userApiKey || '').trim();
 
-  // 1. If the user pasted a key in the frontend UI, auto-detect its provider
+  // 1. Auto-detect provider if user pasted a key in the frontend UI
   if (cleanUserKey) {
+    if (cleanUserKey.startsWith('gsk_')) {
+      return { provider: 'groq', apiKey: cleanUserKey };
+    }
     if (cleanUserKey.startsWith('sk-or-')) {
       return { provider: 'openrouter', apiKey: cleanUserKey };
     }
@@ -58,8 +61,11 @@ function resolveProvider(userApiKey) {
     return { provider: 'gemini', apiKey: cleanUserKey };
   }
 
-  // 2. Otherwise use explicit AI_PROVIDER from .env if set
+  // 2. Explicit AI_PROVIDER preference from environment
   const preferred = config.AI_PROVIDER;
+  if (preferred === 'groq' && config.SERVER_GROQ_API_KEY) {
+    return { provider: 'groq', apiKey: config.SERVER_GROQ_API_KEY };
+  }
   if (preferred === 'gemini' && config.SERVER_GEMINI_API_KEY) {
     return { provider: 'gemini', apiKey: config.SERVER_GEMINI_API_KEY };
   }
@@ -70,7 +76,10 @@ function resolveProvider(userApiKey) {
     return { provider: 'openai', apiKey: config.SERVER_OPENAI_API_KEY };
   }
 
-  // 3. Auto-fallback across any configured server key
+  // 3. Auto-fallback across configured server keys
+  if (config.SERVER_GROQ_API_KEY) {
+    return { provider: 'groq', apiKey: config.SERVER_GROQ_API_KEY };
+  }
   if (config.SERVER_GEMINI_API_KEY) {
     return { provider: 'gemini', apiKey: config.SERVER_GEMINI_API_KEY };
   }
@@ -95,7 +104,7 @@ async function callGemini(apiKey, images) {
     });
   }
 
-  const geminiModel = config.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const geminiModel = config.GEMINI_MODEL || 'gemini-2.5-flash';
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const response = await fetch(endpoint, {
     method: 'POST',
@@ -122,15 +131,21 @@ async function callGemini(apiKey, images) {
 }
 
 async function callOpenAICompatible(provider, apiKey, images) {
-  const endpoint =
-    provider === 'openrouter'
-      ? 'https://openrouter.ai/api/v1/chat/completions'
-      : 'https://api.openai.com/v1/chat/completions';
+  let endpoint = 'https://api.openai.com/v1/chat/completions';
+  let model = 'gpt-4o-mini';
 
-  const model =
-    provider === 'openrouter'
-      ? config.AI_MODEL || 'google/gemini-3.5-flash-lite'
-      : 'gpt-4o-mini';
+  if (provider === 'groq') {
+    if (images.length > 3) {
+      const err = new Error('Groq vision supports a maximum of 3 images per extraction. Please upload 1–3 images at a time.');
+      err.status = 400;
+      throw err;
+    }
+    endpoint = 'https://api.groq.com/openai/v1/chat/completions';
+    model = config.GROQ_MODEL || 'qwen/qwen3.8-27b';
+  } else if (provider === 'openrouter') {
+    endpoint = 'https://openrouter.ai/api/v1/chat/completions';
+    model = config.AI_MODEL || 'openrouter/auto';
+  }
 
   const schemaInstruction = `${VERBATIM_PROMPT}
 
@@ -196,7 +211,7 @@ router.post('/', requireAuth, async (req, res) => {
 
     if (!apiKey) {
       return res.status(400).json({
-        error: 'No AI API Key configured. Enter an API Key below or set GEMINI_API_KEY / OPENROUTER_API_KEY on the server.'
+        error: 'No AI API Key configured. Enter an API Key below or set GROQ_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY on the server.'
       });
     }
     if (!Array.isArray(images) || images.length === 0) {
@@ -210,9 +225,8 @@ router.post('/', requireAuth, async (req, res) => {
           ? await callGemini(apiKey, images)
           : await callOpenAICompatible(provider, apiKey, images);
     } catch (primaryErr) {
-      // Automatic failover to OpenRouter if Gemini fails and a server OpenRouter key is configured
-      if (provider === 'gemini' && !userApiKey && config.SERVER_OPENROUTER_API_KEY) {
-        console.warn('Gemini failed, falling back to OpenRouter:', primaryErr.message);
+      if (!userApiKey && provider !== 'openrouter' && config.SERVER_OPENROUTER_API_KEY) {
+        console.warn(`${provider} failed, falling back to OpenRouter:`, primaryErr.message);
         parsed = await callOpenAICompatible('openrouter', config.SERVER_OPENROUTER_API_KEY, images);
       } else {
         throw primaryErr;

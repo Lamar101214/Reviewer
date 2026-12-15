@@ -7,6 +7,7 @@ const router = express.Router();
 
 function hasAnyServerAiKey() {
   return Boolean(
+    config.SERVER_GROQ_API_KEY ||
     config.SERVER_GEMINI_API_KEY ||
     config.SERVER_OPENROUTER_API_KEY ||
     config.SERVER_OPENAI_API_KEY

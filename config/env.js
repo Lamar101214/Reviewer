@@ -8,10 +8,14 @@ module.exports = {
 
   // Modular AI Configuration
   AI_PROVIDER: (process.env.AI_PROVIDER || 'auto').trim().toLowerCase(),
-  AI_MODEL: (process.env.AI_MODEL || 'google/gemini-2.5-flash').trim(),
+  AI_MODEL: (process.env.AI_MODEL || 'openrouter/auto').trim(),
+  GEMINI_MODEL: (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim(),
+  GROQ_MODEL: (process.env.GROQ_MODEL || 'qwen/qwen3.8-27b').trim(),
   SERVER_GEMINI_API_KEY: (process.env.GEMINI_API_KEY || '').trim(),
+  SERVER_GROQ_API_KEY: (process.env.GROQ_API_KEY || '').trim(),
   SERVER_OPENROUTER_API_KEY: (process.env.OPENROUTER_API_KEY || '').trim(),
+  SERVER_OPENAI_API_KEY: (process.env.OPENAI_API_KEY || '').trim(),
 
-SUPABASE_URL: (process.env.SUPABASE_URL || '').trim(),
-SUPABASE_SERVICE_ROLE_KEY: (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
+  SUPABASE_URL: (process.env.SUPABASE_URL || '').trim().replace(/^(https?:\/\/[^/]+).*$/i, '$1'),
+  SUPABASE_SERVICE_ROLE_KEY: (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
 };
