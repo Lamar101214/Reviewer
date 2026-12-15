@@ -68,7 +68,10 @@ async function initDB() {
       const seeded = normalizeDB(createSeedData());
       const { error: upsertErr } = await supabase
         .from('app_state')
-        .upsert({ id: 'main', data: seeded, updated_at: new Date().toISOString() });
+        .upsert(
+          { id: 'main', data: seeded, updated_at: new Date().toISOString() },
+          { onConflict: 'id' }
+        );
 
       if (upsertErr) {
         console.error('Supabase seed error:', upsertErr.message);
@@ -94,7 +97,7 @@ function loadDB() {
   return memoryCache;
 }
 
-function saveDB(db) {
+async function saveDB(db) {
   const normalized = normalizeDB(db);
   memoryCache = normalized;
 
@@ -104,12 +107,17 @@ function saveDB(db) {
     return;
   }
 
-  supabase
+  const { error } = await supabase
     .from('app_state')
-    .upsert({ id: 'main', data: normalized, updated_at: new Date().toISOString() })
-    .then(({ error }) => {
-      if (error) console.error('Supabase saveDB sync error:', error.message);
-    });
+    .upsert(
+      { id: 'main', data: normalized, updated_at: new Date().toISOString() },
+      { onConflict: 'id' }
+    );
+
+  if (error) {
+    console.error('Supabase saveDB sync error:', error.message);
+    throw new Error('Failed to persist data to Supabase: ' + error.message);
+  }
 }
 
 module.exports = { initDB, loadDB, saveDB };

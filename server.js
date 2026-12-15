@@ -2,12 +2,12 @@ const express = require('express');
 const session = require('express-session');
 const path = require('path');
 const config = require('./config/env');
-const { loadDB } = require('./storage/db');
+const { initDB } = require('./storage/db');
 
 const app = express();
 
-// Initialize persistent storage & seed sovereign admin + sample reviewer
-loadDB();
+// Required for secure session cookies behind Render's HTTPS reverse proxy
+app.set('trust proxy', 1);
 
 // Core Middleware
 app.use(express.json({ limit: '35mb' }));
@@ -19,6 +19,7 @@ app.use(session({
   cookie: {
     httpOnly: true,
     sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
     maxAge: 1000 * 60 * 60 * 24 * 7 // 7 days
   }
 }));
@@ -35,11 +36,21 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.listen(config.PORT, () => {
-  console.log('===========================================================');
-  console.log(`  SYNTAX ERROR SA 3B — Sovereign RBAC Reviewer Hub`);
-  console.log(`  Running at    : http://localhost:${config.PORT}`);
-  console.log(`  Admin Login   : ${config.ADMIN_USERNAME} / ${config.ADMIN_PASSWORD}`);
-  console.log(`  Sample Vault  : IT1814 Final Exam (Unlock Key: DOOM3B)`);
-  console.log('===========================================================');
-});
+async function startServer() {
+  try {
+    await initDB();
+    app.listen(config.PORT, () => {
+      console.log('===========================================================');
+      console.log(`  SYNTAX ERROR SA 3B — Sovereign RBAC Reviewer Hub`);
+      console.log(`  Running at    : http://localhost:${config.PORT}`);
+      console.log(`  Admin Login   : ${config.ADMIN_USERNAME} / ${config.ADMIN_PASSWORD}`);
+      console.log(`  Sample Vault  : IT1814 Final Exam (Unlock Key: DOOM3B)`);
+      console.log('===========================================================');
+    });
+  } catch (err) {
+    console.error('Failed to initialize database and start server:', err);
+    process.exit(1);
+  }
+}
+
+startServer();
