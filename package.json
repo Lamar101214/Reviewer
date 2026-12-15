@@ -1,0 +1,16 @@
+{
+  "name": "syntax-error-sa-3b",
+  "version": "1.0.0",
+  "description": "Syntax Error sa 3B — Modular RBAC Exam & Reviewer System",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.6.1",
+    "express": "^4.19.2",
+    "express-session": "^1.18.0"
+  }
+}

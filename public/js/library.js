@@ -1,0 +1,186 @@
+import { api, escapeHtml } from './api.js';
+import { state } from './state.js';
+import { openQuizById } from './quiz.js';
+
+let pendingUnlockId = null;
+let pendingAdminDistId = null;
+
+export async function refreshLibrary() {
+  const data = await api('/api/reviewers');
+  state.myReviewers = data.myReviewers || [];
+  state.distributedReviewers = data.distributedReviewers || [];
+  renderLibrary();
+}
+
+export function renderLibrary() {
+  const query = (document.getElementById('search-library').value || '').toLowerCase();
+  const source = state.libraryTab === 'distributed' ? state.distributedReviewers : state.myReviewers;
+  const filtered = source.filter(r =>
+    r.title.toLowerCase().includes(query) || (r.subject || '').toLowerCase().includes(query)
+  );
+
+  const grid = document.getElementById('library-grid');
+  const empty = document.getElementById('library-empty');
+  grid.innerHTML = '';
+
+  if (filtered.length === 0) {
+    empty.classList.remove('hidden');
+    return;
+  }
+  empty.classList.add('hidden');
+
+  const isAdmin = state.currentUser?.role === 'admin';
+
+  filtered.forEach(rev => {
+    const card = document.createElement('div');
+    card.className = 'card' + (rev.isDistributed ? ' card-vault' : '');
+
+    const lockBadge = rev.isDistributed
+      ? (rev.isUnlocked
+          ? `<span class="badge badge-user">Unlocked</span>`
+          : `<span class="badge badge-locked">Locked 🔒</span>`)
+      : `<span class="badge badge-private">Personal</span>`;
+
+    const scoreBadge = rev.bestScore
+      ? `<span class="badge badge-admin">Best: ${rev.bestScore.score}/${rev.bestScore.total} (${rev.bestScore.pct}%)</span>`
+      : '';
+
+    const primaryBtn = rev.isUnlocked
+      ? `<button type="button" class="btn-primary btn-sm" data-action="start" data-id="${rev.id}">Start Reviewer</button>`
+      : `<button type="button" class="btn-gold btn-sm" data-action="unlock" data-id="${rev.id}" data-title="${escapeHtml(rev.title)}">Enter Password 🔒</button>`;
+
+    let adminControls = '';
+    if (isAdmin) {
+      adminControls += rev.isDistributed
+        ? `<button type="button" class="btn-secondary btn-sm" data-action="set-pass" data-id="${rev.id}" data-title="${escapeHtml(rev.title)}">Change Key</button>
+           <button type="button" class="btn-secondary btn-sm" data-action="revoke" data-id="${rev.id}">Revoke</button>`
+        : `<button type="button" class="btn-gold btn-sm" data-action="set-pass" data-id="${rev.id}" data-title="${escapeHtml(rev.title)}">Distribute</button>`;
+    }
+
+    const canDelete = isAdmin || rev.ownerId === state.currentUser?.id;
+    const deleteBtn = canDelete
+      ? `<button type="button" class="btn-danger btn-sm" data-action="delete" data-id="${rev.id}">Delete</button>`
+      : '';
+
+    card.innerHTML = `
+      <div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+          ${lockBadge}
+          <span class="badge badge-private">${rev.questionCount} Items</span>
+          ${scoreBadge}
+        </div>
+        <div class="card-title">${escapeHtml(rev.title)}</div>
+        <div class="card-meta">${escapeHtml(rev.subject || 'General')} • Forged by ${escapeHtml(rev.ownerUsername || 'User')}</div>
+      </div>
+      <div class="card-actions">
+        ${primaryBtn}
+        ${adminControls}
+        ${deleteBtn}
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+export function initLibrary() {
+  const btnDist = document.getElementById('filter-distributed');
+  const btnMine = document.getElementById('filter-mine');
+
+  btnDist.addEventListener('click', () => {
+    state.libraryTab = 'distributed';
+    btnDist.className = 'btn-gold btn-sm';
+    btnMine.className = 'btn-secondary btn-sm';
+    renderLibrary();
+  });
+
+  btnMine.addEventListener('click', () => {
+    state.libraryTab = 'mine';
+    btnMine.className = 'btn-primary btn-sm';
+    btnDist.className = 'btn-secondary btn-sm';
+    renderLibrary();
+  });
+
+  document.getElementById('search-library').addEventListener('input', renderLibrary);
+
+  // Delegated card actions
+  document.getElementById('library-grid').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const { action, id, title } = btn.dataset;
+
+    if (action === 'start') {
+      await openQuizById(id);
+    } else if (action === 'unlock') {
+      pendingUnlockId = id;
+      document.getElementById('unlock-modal-title').textContent = `Unlock: ${title}`;
+      document.getElementById('unlock-password-input').value = '';
+      document.getElementById('unlock-error').classList.add('hidden');
+      document.getElementById('unlock-modal').classList.remove('hidden');
+      document.getElementById('unlock-password-input').focus();
+    } else if (action === 'set-pass') {
+      pendingAdminDistId = id;
+      document.getElementById('admin-dist-title').textContent = `Distribute: ${title}`;
+      document.getElementById('admin-dist-pass-input').value = '';
+      document.getElementById('admin-dist-error').classList.add('hidden');
+      document.getElementById('admin-dist-modal').classList.remove('hidden');
+      document.getElementById('admin-dist-pass-input').focus();
+    } else if (action === 'revoke') {
+      await api(`/api/reviewers/${id}/distribute`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isDistributed: false })
+      });
+      await refreshLibrary();
+    } else if (action === 'delete') {
+      if (!confirm('Permanently delete this reviewer?')) return;
+      await api(`/api/reviewers/${id}`, { method: 'DELETE' });
+      await refreshLibrary();
+    }
+  });
+
+  // User Unlock Modal Handlers
+  document.getElementById('btn-cancel-unlock').addEventListener('click', () => {
+    document.getElementById('unlock-modal').classList.add('hidden');
+  });
+
+  document.getElementById('unlock-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById('unlock-error');
+    errBox.classList.add('hidden');
+    try {
+      const password = document.getElementById('unlock-password-input').value;
+      await api(`/api/reviewers/${pendingUnlockId}/unlock`, {
+        method: 'POST',
+        body: JSON.stringify({ password })
+      });
+      document.getElementById('unlock-modal').classList.add('hidden');
+      await refreshLibrary();
+      await openQuizById(pendingUnlockId);
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove('hidden');
+    }
+  });
+
+  // Admin Distribution Password Modal Handlers
+  document.getElementById('btn-cancel-admin-dist').addEventListener('click', () => {
+    document.getElementById('admin-dist-modal').classList.add('hidden');
+  });
+
+  document.getElementById('admin-dist-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById('admin-dist-error');
+    errBox.classList.add('hidden');
+    try {
+      const distributionPassword = document.getElementById('admin-dist-pass-input').value;
+      await api(`/api/reviewers/${pendingAdminDistId}/distribute`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isDistributed: true, distributionPassword, resetUnlocks: true })
+      });
+      document.getElementById('admin-dist-modal').classList.add('hidden');
+      await refreshLibrary();
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove('hidden');
+    }
+  });
+}

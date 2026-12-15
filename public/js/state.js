@@ -1,0 +1,15 @@
+export const state = {
+  currentUser: null,
+  hasServerGeminiKey: false,
+  myReviewers: [],
+  distributedReviewers: [],
+  libraryTab: 'distributed', // 'distributed' | 'mine'
+  creatorMode: 'ai', // 'ai' | 'manual'
+  uploadedImages: [],
+  draftQuestions: [],
+  activeQuiz: null,
+  userAnswers: {},
+  quizViewMode: 'single', // 'single' | 'all'
+  studyMode: false,
+  currentQIndex: 0
+};

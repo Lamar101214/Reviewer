@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Syntax Error sa 3B — Sovereign RBAC Reviewer Hub</title>
+  <link rel="stylesheet" href="/css/doom-theme.css" />
+</head>
+<body>
+
+  <!-- ==================== 1. DARK-MODE LANDING PAGE ==================== -->
+  <div id="landing-view" class="landing-shell hidden">
+    <div class="landing-grid">
+      <div>
+        <div class="hero-eyebrow">Latverian Sovereign Study System • RBAC Protected</div>
+        <h1 class="hero-title">Syntax Error sa 3B</h1>
+        <p class="hero-desc">
+          Build, lock, and conquer 100% verbatim exam reviewers. Create your own personal reviewers manually or via verbatim AI image extraction, and unlock encrypted Admin-distributed vaults with assigned clearance passwords.
+        </p>
+        <div class="feature-pills">
+          <div class="feature-box">
+            <strong>100% Verbatim AI Engine</strong>
+            <span>Paste exam screenshots directly (Ctrl+V) to extract questions and answer keys word-for-word.</span>
+          </div>
+          <div class="feature-box">
+            <strong>Manual Builder Included</strong>
+            <span>Craft custom multiple-choice reviewers from scratch or bulk-paste formatted items.</span>
+          </div>
+          <div class="feature-box">
+            <strong>Password-Locked Vaults</strong>
+            <span>Distributed Admin reviewers remain encrypted until unlocked with the exact clearance password.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="auth-card">
+        <div style="display:flex; gap:8px; margin-bottom:18px;">
+          <button type="button" id="tab-signin" class="btn-primary btn-sm" style="flex:1;">Sign In</button>
+          <button type="button" id="tab-signup" class="btn-secondary btn-sm" style="flex:1;">Create Account</button>
+        </div>
+
+        <div id="auth-error" class="alert alert-error hidden"></div>
+
+        <!-- Sign In Form -->
+        <form id="login-form">
+          <h2 style="font-size:1.3rem; margin-bottom:4px;">Enter the Sanctum</h2>
+          <p style="font-size:0.86rem; color:var(--text-steel); margin-bottom:16px;">
+            Sign in with your User or Admin credentials.
+          </p>
+          <div class="form-group">
+            <label for="login-username">Username</label>
+            <input type="text" id="login-username" autocomplete="username" required />
+          </div>
+          <div class="form-group">
+            <label for="login-password">Password</label>
+            <input type="password" id="login-password" autocomplete="current-password" required />
+          </div>
+          <button type="submit" class="btn-primary" style="width:100%;">Sign In</button>
+        </form>
+
+        <!-- Register Form -->
+        <form id="register-form" class="hidden">
+          <h2 style="font-size:1.3rem; margin-bottom:4px;">Register Operative</h2>
+          <p style="font-size:0.86rem; color:var(--text-steel); margin-bottom:16px;">
+            Create an account to build personal reviewers and unlock Admin vaults.
+          </p>
+          <div class="form-group">
+            <label for="reg-display">Display Name</label>
+            <input type="text" id="reg-display" placeholder="e.g., Juan Dela Cruz" required />
+          </div>
+          <div class="form-group">
+            <label for="reg-username">Username</label>
+            <input type="text" id="reg-username" placeholder="letters, numbers, _, ." required />
+          </div>
+          <div class="form-group">
+            <label for="reg-password">Password (min 6 chars)</label>
+            <input type="password" id="reg-password" minlength="6" required />
+          </div>
+          <button type="submit" class="btn-primary" style="width:100%;">Create Account</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 2. AUTHENTICATED WORKSPACE ==================== -->
+  <div id="app-view" class="hidden">
+    <header class="navbar">
+      <div class="navbar-inner">
+        <div class="brand">
+          <span class="brand-emblem"></span>
+          <span>Syntax Error sa 3B</span>
+        </div>
+        <div class="nav-actions">
+          <span id="role-badge" class="badge badge-user">USER</span>
+          <span id="display-name-label" style="font-size:0.88rem; color:var(--text-steel);"></span>
+          <button type="button" id="btn-logout" class="btn-secondary btn-sm">Sign Out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Top Navigation Tabs -->
+      <div class="tabs" id="workspace-tabs">
+        <button type="button" class="tab-btn active" data-view="library">Reviewer Vault & Library</button>
+        <button type="button" class="tab-btn" data-view="creator">+ Create Reviewer</button>
+        <button type="button" class="tab-btn hidden" id="nav-admin-btn" data-view="admin">Admin Moderation</button>
+      </div>
+
+      <!-- VIEW A: LIBRARY & DISTRIBUTED VAULT -->
+      <section id="view-library">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; margin-bottom:20px;">
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" id="filter-distributed" class="btn-gold btn-sm">Admin Distributed Vault</button>
+            <button type="button" id="filter-mine" class="btn-secondary btn-sm">My Personal Library</button>
+          </div>
+          <div style="min-width:240px; flex:1; max-width:340px;">
+            <input type="text" id="search-library" placeholder="Filter by title or subject..." />
+          </div>
+        </div>
+
+        <div id="library-empty" class="card hidden" style="text-align:center; padding:38px;">
+          <p style="color:var(--text-steel);">No reviewers found in this section.</p>
+        </div>
+        <div id="library-grid" class="grid"></div>
+      </section>
+
+      <!-- VIEW B: DUAL CREATOR (MANUAL + AUTOMATIC AI) -->
+      <section id="view-creator" class="hidden">
+        <div class="card" style="margin-bottom:20px;">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
+            <div>
+              <h2 style="font-size:1.22rem;">Reviewer Forge</h2>
+              <p style="font-size:0.86rem; color:var(--text-steel);">
+                Choose between <strong>Automatic Verbatim AI Extraction</strong> or <strong>Manual Question Builder</strong>.
+              </p>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button type="button" id="mode-ai-btn" class="btn-primary btn-sm">Automatic AI (Image Paste)</button>
+              <button type="button" id="mode-manual-btn" class="btn-secondary btn-sm">Manual Input Builder</button>
+            </div>
+          </div>
+
+          <div id="creator-alert" class="alert alert-error hidden"></div>
+
+          <!-- Metadata & Admin Distribution Settings -->
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px; margin-top:6px;">
+            <div class="form-group">
+              <label for="rev-title">Reviewer Title</label>
+              <input type="text" id="rev-title" placeholder="e.g., IT1814 Final Examination" />
+            </div>
+            <div class="form-group">
+              <label for="rev-subject">Subject / Course Code</label>
+              <input type="text" id="rev-subject" placeholder="e.g., Application Development" />
+            </div>
+          </div>
+
+          <!-- Admin-Only Distribution Password Controls -->
+          <div id="admin-distribute-panel" class="alert alert-gold hidden">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+              <input type="checkbox" id="chk-distribute" style="width:18px; height:18px;" />
+              <label for="chk-distribute" style="margin:0; color:var(--text-silver); cursor:pointer;">
+                <strong>Sovereign Distribution:</strong> Distribute this reviewer to Users with a specific access password
+              </label>
+            </div>
+            <div id="dist-pass-wrapper" class="hidden" style="max-width:340px;">
+              <label for="dist-password" style="color:var(--sovereign-gold);">Set Reviewer Access Password (min 4 chars)</label>
+              <input type="text" id="dist-password" placeholder="e.g., DOOM-3B-2026" />
+            </div>
+          </div>
+
+          <!-- SUB-PANEL 1: AUTOMATIC AI EXTRACTOR -->
+          <div id="panel-ai-mode">
+            <div id="dropzone" class="dropzone">
+              <div style="font-weight:700; color:var(--doom-glow); margin-bottom:4px;">
+                Paste Exam Images Anywhere (Ctrl+V / Cmd+V) or Click to Upload
+              </div>
+              <div style="font-size:0.82rem; color:var(--text-steel);">
+                Extracts 100% verbatim questions, options A–D, and marked answers in exact page order.
+              </div>
+              <input type="file" id="file-input" accept="image/*" multiple class="hidden" />
+            </div>
+
+            <div id="thumb-grid" class="thumb-grid"></div>
+
+            <div id="client-key-wrapper" class="form-group" style="margin-top:14px;">
+              <label for="gemini-api-key">Gemini API Key (Saved locally in your browser)</label>
+              <input type="password" id="gemini-api-key" placeholder="AIzaSy..." />
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:14px;">
+              <button type="button" id="btn-run-ai" class="btn-primary">Extract Verbatim with AI</button>
+              <button type="button" id="btn-clear-imgs" class="btn-secondary">Clear Images</button>
+            </div>
+          </div>
+
+          <!-- SUB-PANEL 2: MANUAL INPUT BUILDER -->
+          <div id="panel-manual-mode" class="hidden">
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+              <span style="font-size:0.86rem; color:var(--text-steel);">Add and edit verbatim questions below:</span>
+              <div style="display:flex; gap:8px;">
+                <button type="button" id="btn-add-manual-q" class="btn-primary btn-sm">+ Add Question</button>
+                <button type="button" id="btn-toggle-bulk" class="btn-secondary btn-sm">Bulk JSON Paste</button>
+              </div>
+            </div>
+
+            <!-- Optional Bulk JSON Helper -->
+            <div id="bulk-json-box" class="hidden" style="margin-bottom:14px; padding:12px; background:var(--bg-obsidian); border:1px solid var(--border-titanium); border-radius:9px;">
+              <label for="bulk-json-input">Paste JSON Array of Questions</label>
+              <textarea id="bulk-json-input" rows="5" placeholder='[{"number":1,"question":"...","options":{"A":"...","B":"...","C":"...","D":"..."},"answer":"A"}]'></textarea>
+              <button type="button" id="btn-import-bulk" class="btn-primary btn-sm" style="margin-top:8px;">Load into Builder</button>
+            </div>
+
+            <div id="manual-questions-list"></div>
+          </div>
+
+          <!-- SAVE ACTION BAR -->
+          <div id="save-bar" class="hidden" style="margin-top:18px; padding-top:16px; border-top:1px solid var(--border-titanium); display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
+            <span id="draft-count-label" style="font-weight:700; color:var(--doom-glow);">0 Questions Ready</span>
+            <div style="display:flex; gap:10px;">
+              <button type="button" id="btn-reset-creator" class="btn-secondary">Reset Form</button>
+              <button type="button" id="btn-save-reviewer" class="btn-primary">Save Reviewer</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW C: ADMIN ACCOUNT MODERATION -->
+      <section id="view-admin" class="hidden">
+        <div class="card">
+          <div>
+            <h2 style="font-size:1.22rem; color:var(--sovereign-gold);">Sovereign Account Moderation</h2>
+            <p style="font-size:0.86rem; color:var(--text-steel);">
+              Approve or suspend accounts, promote users to Admin, or remove unauthorized accounts.
+            </p>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Display Name</th>
+                  <th>Username</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>Reviewers</th>
+                  <th>Moderation Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-users-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW D: INTERACTIVE QUIZ PLAYER -->
+      <section id="view-quiz" class="hidden">
+        <div class="quiz-header">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+            <div>
+              <button type="button" id="btn-exit-quiz" class="btn-secondary btn-sm" style="margin-bottom:8px;">← Back to Vault</button>
+              <h2 id="quiz-title" style="font-size:1.28rem;"></h2>
+              <div id="quiz-meta" style="font-size:0.84rem; color:var(--text-steel);"></div>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              <button type="button" id="btn-view-single" class="btn-primary btn-sm">Single View</button>
+              <button type="button" id="btn-view-all" class="btn-secondary btn-sm">All Questions</button>
+              <button type="button" id="btn-study-mode" class="btn-secondary btn-sm">Study Mode: OFF</button>
+              <button type="button" id="btn-export-offline" class="btn-gold btn-sm">Export Offline .html</button>
+              <button type="button" id="btn-restart-quiz" class="btn-danger btn-sm">Reset</button>
+            </div>
+          </div>
+
+          <div class="progress-track"><div id="quiz-progress" class="progress-fill"></div></div>
+          <div style="display:flex; justify-content:space-between; font-size:0.84rem; color:var(--text-steel);">
+            <span id="quiz-score-text">Score: 0 / 0</span>
+            <span id="quiz-answered-text">Answered: 0 / 0</span>
+          </div>
+
+          <div id="quiz-pills" class="nav-pills"></div>
+        </div>
+
+        <div id="quiz-body"></div>
+
+        <div id="quiz-nav-footer" style="display:flex; justify-content:space-between; margin-top:14px;">
+          <button type="button" id="btn-prev-q" class="btn-secondary">← Previous</button>
+          <button type="button" id="btn-next-q" class="btn-primary">Next →</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== 3. PASSWORD UNLOCK MODAL ==================== -->
+  <div id="unlock-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-locked" style="margin-bottom:10px;">Encrypted Vault Item</span>
+      <h3 id="unlock-modal-title" style="font-size:1.15rem; margin-bottom:6px;">Unlock Distributed Reviewer</h3>
+      <p style="font-size:0.85rem; color:var(--text-steel); margin-bottom:14px;">
+        Enter the specific clearance password assigned by the Admin for this reviewer.
+      </p>
+      <div id="unlock-error" class="alert alert-error hidden"></div>
+      <form id="unlock-form">
+        <div class="form-group">
+          <label for="unlock-password-input">Reviewer Password</label>
+          <input type="password" id="unlock-password-input" placeholder="Enter password..." required />
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" id="btn-cancel-unlock" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" class="btn-gold btn-sm">Unlock & Launch</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 4. ADMIN DISTRIBUTE PASSWORD MODAL ==================== -->
+  <div id="admin-dist-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-admin" style="margin-bottom:10px;">Sovereign Distribution</span>
+      <h3 id="admin-dist-title" style="font-size:1.15rem; margin-bottom:6px;">Configure Distribution</h3>
+      <p style="font-size:0.85rem; color:var(--text-steel); margin-bottom:14px;">
+        Set or update the password users must enter to unlock this reviewer.
+      </p>
+      <div id="admin-dist-error" class="alert alert-error hidden"></div>
+      <form id="admin-dist-form">
+        <div class="form-group">
+          <label for="admin-dist-pass-input">Distribution Password (min 4 chars)</label>
+          <input type="text" id="admin-dist-pass-input" placeholder="Enter new password..." required />
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" id="btn-cancel-admin-dist" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" class="btn-gold btn-sm">Distribute Now</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
