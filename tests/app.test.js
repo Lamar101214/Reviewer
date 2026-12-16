@@ -871,6 +871,193 @@ describe('i. Frontend Static & Security Checks', () => {
         return new Function(`return (${expr});`)();
       });
     assert.doesNotThrow(() => new Function(embeddedLines.join('\n')), 'Offline export embedded script must parse cleanly');
+
+    // Verify offline export markup includes Normal/Random order controls and no stale Shuffle button
+    assert.ok(quizSrc.includes('id="btn-normal"'), 'Offline export must include Normal Order button');
+    assert.ok(quizSrc.includes('id="btn-random"'), 'Offline export must include Random Order button');
+    assert.ok(quizSrc.includes('id="btn-study"'), 'Offline export must include Study Mode button');
+    assert.ok(quizSrc.includes('id="btn-reset"'), 'Offline export must include Reset button');
+    assert.equal(quizSrc.includes('id="btn-shuffle"'), false, 'Offline export must not contain legacy btn-shuffle');
+
+    // Behaviorally run the extracted offline script in a minimal fake DOM harness
+    const sampleOfflineQuestions = [
+      {
+        number: 10,
+        question: 'First </script><img src=x onerror=alert(1)>',
+        options: { A: 'Alpha <1>', B: 'Beta', C: 'Gamma', D: 'Delta' },
+        answer: 'A'
+      },
+      {
+        number: 20,
+        question: 'Second question',
+        options: { A: 'One', B: 'Two', C: 'Three', D: 'Four' },
+        answer: 'B'
+      },
+      {
+        number: 30,
+        question: 'Third question',
+        options: { A: 'Red', B: 'Green', C: 'Blue', D: 'Gold' },
+        answer: 'C'
+      }
+    ];
+    const escapedSample = JSON.stringify(sampleOfflineQuestions)
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+
+    const runnableLines = scriptBlockMatch[1]
+      .split('\n')
+      .map((line) => line.trim().replace(/,$/, ''))
+      .filter(Boolean)
+      .map((expr) => {
+        if (expr.includes('${qJson}')) {
+          return expr.slice(1, -1).replace('${qJson}', escapedSample);
+        }
+        return new Function(`return (${expr});`)();
+      });
+
+    function createFakeEl(tag = 'div', id = '') {
+      const classes = new Set();
+      const el = {
+        tagName: tag.toUpperCase(),
+        id,
+        children: [],
+        textContent: '',
+        disabled: false,
+        onclick: null,
+        get className() {
+          return [...classes].join(' ');
+        },
+        set className(val) {
+          classes.clear();
+          String(val || '').split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+        },
+        set innerHTML(val) {
+          if (val === '') this.children = [];
+        },
+        classList: {
+          add: (...names) => names.forEach((n) => classes.add(n)),
+          remove: (...names) => names.forEach((n) => classes.delete(n)),
+          contains: (name) => classes.has(name),
+          toggle: (name, force) => {
+            if (force === undefined) {
+              if (classes.has(name)) classes.delete(name);
+              else classes.add(name);
+            } else if (force) {
+              classes.add(name);
+            } else {
+              classes.delete(name);
+            }
+          }
+        },
+        appendChild(child) {
+          this.children.push(child);
+          return child;
+        }
+      };
+      return el;
+    }
+
+    const fakeElements = {
+      app: createFakeEl('div', 'app'),
+      sc: createFakeEl('span', 'sc'),
+      'btn-normal': createFakeEl('button', 'btn-normal'),
+      'btn-random': createFakeEl('button', 'btn-random'),
+      'btn-study': createFakeEl('button', 'btn-study'),
+      'btn-reset': createFakeEl('button', 'btn-reset')
+    };
+    const fakeDocument = {
+      getElementById: (id) => fakeElements[id] || null,
+      createElement: (tag) => createFakeEl(tag)
+    };
+
+    new Function('document', runnableLines.join('\n'))(fakeDocument);
+
+    // Initial state: Normal Order with original question numbers (10, 20, 30)
+    assert.ok(fakeElements['btn-normal'].classList.contains('primary'));
+    assert.ok(!fakeElements['btn-random'].classList.contains('gold'));
+    assert.equal(fakeElements.app.children.length, 3);
+    assert.ok(fakeElements.app.children[0].children[0].textContent.startsWith('10. First '));
+    assert.ok(fakeElements.sc.textContent.includes('Normal Order'));
+
+    // Answer question 1 incorrectly (click option B -> index 2 child) and verify inline feedback
+    fakeElements.app.children[0].children[2].onclick();
+    const firstCardChildren = fakeElements.app.children[0].children;
+    const feedbackEl = firstCardChildren[firstCardChildren.length - 1];
+    assert.ok(feedbackEl.classList.contains('fb') && feedbackEl.classList.contains('no'));
+    assert.ok(feedbackEl.textContent.includes('Incorrect'));
+    assert.ok(feedbackEl.textContent.includes('Alpha <1>'));
+
+    // Switch to Random Order -> sequential anti-memorization numbering 1..3
+    fakeElements['btn-random'].onclick();
+    assert.ok(fakeElements['btn-random'].classList.contains('gold'));
+    assert.ok(fakeElements.sc.textContent.includes('Random Order'));
+    assert.ok(fakeElements.app.children[0].children[0].textContent.startsWith('1. '));
+    assert.ok(fakeElements.app.children[1].children[0].textContent.startsWith('2. '));
+    assert.ok(fakeElements.app.children[2].children[0].textContent.startsWith('3. '));
+
+    // Reset in Random Order reshuffles with a non-repeating first question
+    const firstBeforeReset = fakeElements.app.children[0].children[0].textContent;
+    fakeElements['btn-reset'].onclick();
+    const firstAfterReset = fakeElements.app.children[0].children[0].textContent;
+    assert.notEqual(firstAfterReset, firstBeforeReset, 'Offline Reset in Random Order must not repeat the first question');
+
+    // Switch back to Normal Order restores original question numbers
+    fakeElements['btn-normal'].onclick();
+    assert.ok(fakeElements['btn-normal'].classList.contains('primary'));
+    assert.ok(fakeElements.app.children[0].children[0].textContent.startsWith('10. First '));
+  });
+
+  it('Quiz QoL controls, state persistence, flagging/drill gating, timer cleanup, and no stale btn-shuffle-quiz', () => {
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
+    const stateSrc = fs.readFileSync(path.join(publicJsDir, 'state.js'), 'utf8');
+    const quizSrc = fs.readFileSync(path.join(publicJsDir, 'quiz.js'), 'utf8');
+
+    // Required Quiz QoL DOM IDs exist in index.html
+    for (const requiredId of [
+      'btn-order-normal',
+      'btn-order-random',
+      'btn-auto-next',
+      'btn-review-flagged',
+      'quiz-timer'
+    ]) {
+      assert.ok(
+        new RegExp(`id=["']${requiredId}["']`).test(html),
+        `public/index.html must contain #${requiredId}`
+      );
+    }
+
+    // Legacy btn-shuffle-quiz must be completely removed from HTML and all frontend JS
+    assert.equal(html.includes('btn-shuffle-quiz'), false, 'public/index.html must not reference btn-shuffle-quiz');
+    for (const file of jsFiles) {
+      const src = fs.readFileSync(path.join(publicJsDir, file), 'utf8');
+      assert.equal(src.includes('btn-shuffle-quiz'), false, `public/js/${file} must not reference btn-shuffle-quiz`);
+    }
+
+    // State & localStorage persistence keys for order mode and Auto-Next
+    assert.ok(stateSrc.includes('syntax3b_quiz_order'), 'state.js must persist quiz order preference');
+    assert.ok(stateSrc.includes('syntax3b_auto_next'), 'state.js must persist auto-next preference');
+    assert.ok(stateSrc.includes('flaggedQuestions'), 'state.js must track flaggedQuestions');
+    assert.ok(stateSrc.includes('drillMode'), 'state.js must track drillMode');
+    assert.ok(stateSrc.includes('quizElapsedSec'), 'state.js must track quizElapsedSec');
+
+    // Quiz player features: order modes, auto-next, flagging, Review Flagged drill, inline feedback, timer cleanup, score gating
+    assert.ok(quizSrc.includes('btn-order-normal') && quizSrc.includes('btn-order-random'));
+    assert.ok(quizSrc.includes('btn-auto-next') && quizSrc.includes('clearAutoNextTimer'));
+    assert.ok(quizSrc.includes('toggleFlagForOrigIndex') && quizSrc.includes('startFlaggedDrill'));
+    assert.ok(quizSrc.includes('btn-review-flagged') && quizSrc.includes('btn-review-flagged-summary'));
+    assert.ok(quizSrc.includes('q-feedback correct') && quizSrc.includes('q-feedback wrong'));
+    assert.ok(quizSrc.includes('quiz-timer') && quizSrc.includes('stopQuizTimer') && quizSrc.includes('resetAndStartQuizTimer'));
+    assert.ok(quizSrc.includes('app:session-expired'), 'quiz.js must stop timers on session expiry');
+    assert.ok(
+      quizSrc.includes('!isDrillRun() && items.length === totalOriginal'),
+      'Score submission must be gated to full non-drill attempts'
+    );
+    assert.ok(
+      quizSrc.includes('prevFirstOrig') && quizSrc.includes('Original #'),
+      'quiz.js must prevent repeating first question on random reshuffle and use anti-memorization numbering'
+    );
   });
 
   it('every getElementById(...) ID in public/js/*.js exists in public/index.html or is dynamically generated in JS, and all module imports resolve', () => {

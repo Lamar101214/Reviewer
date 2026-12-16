@@ -289,8 +289,11 @@
             <div style="display:flex; flex-wrap:wrap; gap:8px;">
               <button type="button" id="btn-view-single" class="btn-primary btn-sm">Single View</button>
               <button type="button" id="btn-view-all" class="btn-secondary btn-sm">All Questions</button>
+              <button type="button" id="btn-order-normal" class="btn-primary btn-sm">Normal Order</button>
+              <button type="button" id="btn-order-random" class="btn-secondary btn-sm">Random Order</button>
               <button type="button" id="btn-study-mode" class="btn-secondary btn-sm">Study Mode: OFF</button>
-              <button type="button" id="btn-shuffle-quiz" class="btn-secondary btn-sm">Shuffle: OFF</button>
+              <button type="button" id="btn-auto-next" class="btn-secondary btn-sm">Auto-Next: OFF</button>
+              <button type="button" id="btn-review-flagged" class="btn-gold btn-sm hidden">Review Flagged (0)</button>
               <button type="button" id="btn-export-json" class="btn-secondary btn-sm">Export .json</button>
               <button type="button" id="btn-export-offline" class="btn-gold btn-sm">Export Offline .html</button>
               <button type="button" id="btn-restart-quiz" class="btn-danger btn-sm">Reset</button>
@@ -298,13 +301,14 @@
           </div>
 
           <div class="progress-track"><div id="quiz-progress" class="progress-fill"></div></div>
-          <div style="display:flex; justify-content:space-between; font-size:0.84rem; color:var(--text-steel);">
+          <div class="quiz-stats-row">
             <span id="quiz-score-text">Score: 0 / 0</span>
+            <span id="quiz-timer" class="quiz-timer">⏱ 00:00</span>
             <span id="quiz-answered-text">Answered: 0 / 0</span>
           </div>
 
           <div id="quiz-pills" class="nav-pills"></div>
-          <div id="quiz-shortcuts-hint" style="font-size:0.78rem; color:var(--text-steel); margin-top:8px;">Shortcuts: A–D or 1–4 to answer • ← / → to navigate</div>
+          <div id="quiz-shortcuts-hint" style="font-size:0.78rem; color:var(--text-steel); margin-top:8px;">Shortcuts: A–D or 1–4 to answer • ← / → to navigate • Enter / Space next • F to flag</div>
         </div>
 
         <div id="quiz-summary" class="card hidden" style="margin-bottom:16px;"></div>

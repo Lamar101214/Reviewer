@@ -1,3 +1,16 @@
+function readStorage(key, fallback) {
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    const val = localStorage.getItem(key);
+    return val === null ? fallback : val;
+  } catch {
+    return fallback;
+  }
+}
+
+const initialQuizOrder = readStorage('syntax3b_quiz_order', 'normal') === 'random' ? 'random' : 'normal';
+const initialAutoNext = readStorage('syntax3b_auto_next', 'false') === 'true';
+
 export const state = {
   currentUser: null,
   hasServerGeminiKey: false,
@@ -12,9 +25,16 @@ export const state = {
   userAnswers: {},
   quizViewMode: 'single', // 'single' | 'all'
   studyMode: false,
+  autoNext: initialAutoNext,
   currentQIndex: 0,
-  shuffleQuestions: false,
-  shuffleOptions: false,
+  quizOrder: initialQuizOrder, // 'normal' | 'random'
+  shuffleQuestions: initialQuizOrder === 'random',
+  shuffleOptions: initialQuizOrder === 'random',
   quizItems: [],
-  retryMissedOnly: false
+  flaggedQuestions: new Set(),
+  drillMode: null, // null | 'missed' | 'flagged'
+  retryMissedOnly: false,
+  reviewFlaggedOnly: false,
+  quizStartedAt: null,
+  quizElapsedSec: 0
 };

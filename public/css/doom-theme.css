@@ -445,6 +445,25 @@ label {
   width: 0%;
   transition: width 0.2s ease;
 }
+.quiz-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: 0.84rem;
+  color: var(--text-steel);
+}
+.quiz-timer {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--sovereign-gold);
+  background: var(--sovereign-gold-tint);
+  border: 1px solid rgba(201, 162, 39, 0.32);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 0.8rem;
+}
 .nav-pills {
   display: flex;
   flex-wrap: wrap;
@@ -452,6 +471,7 @@ label {
   margin-top: 12px;
 }
 .pill {
+  position: relative;
   width: 34px;
   height: 34px;
   padding: 0;
@@ -475,6 +495,17 @@ label {
   color: #fca5a5;
   border-color: var(--crimson-alert);
 }
+.pill.flagged::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--sovereign-gold);
+  box-shadow: 0 0 6px rgba(201, 162, 39, 0.75);
+}
 
 .q-card {
   background: var(--surface-armor);
@@ -482,6 +513,36 @@ label {
   border-radius: var(--radius);
   padding: 20px;
   margin-bottom: 16px;
+}
+.q-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.q-card-header .q-text {
+  flex: 1;
+  margin-bottom: 0;
+}
+.btn-flag {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border-radius: 7px;
+  background: var(--surface-elevated);
+  color: var(--text-steel);
+  border: 1px solid var(--border-titanium);
+}
+.btn-flag:hover {
+  border-color: var(--sovereign-gold);
+  color: var(--sovereign-gold);
+}
+.btn-flag.flagged {
+  background: var(--sovereign-gold-tint);
+  color: var(--sovereign-gold);
+  border-color: rgba(201, 162, 39, 0.55);
 }
 .q-text {
   font-size: 1.04rem;
@@ -518,6 +579,25 @@ label {
   font-weight: 800;
   min-width: 24px;
   color: var(--sovereign-gold);
+}
+.q-feedback {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: pre-wrap;
+  border: 1px solid transparent;
+}
+.q-feedback.correct {
+  background: var(--doom-emerald-tint);
+  color: #a7f3d0;
+  border-color: rgba(46, 204, 113, 0.38);
+}
+.q-feedback.wrong {
+  background: var(--crimson-tint);
+  color: #fecaca;
+  border-color: rgba(217, 56, 58, 0.42);
 }
 
 /* ==================== MODAL ==================== */

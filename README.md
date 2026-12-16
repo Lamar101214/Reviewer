@@ -18,10 +18,12 @@ A modular, dark-mode full-stack exam & reviewer platform styled after **Marvel's
    - **Manual Input Builder & In-Place Editing:** Build reviewers from scratch, bulk-paste JSON arrays, or click **Edit** on any owned (or Admin) reviewer (`PUT /api/reviewers/:id`) to update its title, subject, and questions while preserving distribution settings, access passwords, and existing user unlocks.
 4. **Interactive Quiz Player & Exports:**
    - **Single View & All Questions Modes** plus **Study Mode** to preview answer keys.
-   - **Shuffle Mode:** Randomizes both question order and choice order (Fisher-Yates) while keeping answer grading accurate.
-   - **Completion Summary & Retry Missed Drill:** Displays final score, percentage, mastery badge, a scrollable missed-questions review, **Retry Missed Only** practice drills (without overwriting full-quiz best scores), and **Restart Full Quiz**.
-   - **Keyboard Shortcuts (Single View):** Press `A`–`D` or `1`–`4` to answer and `←` / `→` to navigate questions.
-   - **Verbatim Exports:** Export any unlocked reviewer as **Bulk-Paste-compatible `.json`** or a **standalone offline `.html`** quiz complete with Study Mode, Shuffle, and Reset.
+   - **Normal Order vs Random Order:** Switch explicitly between original verbatim **Normal Order** and **Random Order** (Fisher-Yates question and choice shuffling with anti-memorization `1..N` numbering, persisted in `localStorage`). Clicking **Random Order** again or clicking **Reset** while in Random Order reshuffles questions and choices with a non-repeating first question.
+   - **Auto-Next & Inline Feedback:** Toggle **Auto-Next** (persisted) to automatically advance to the next unanswered question in Single View, paired with instant inline feedback (`✓ Correct!` or the correct answer text on misses).
+   - **Question Flagging & Practice Drills:** Bookmark tricky items with **Flag** (`☆ Flag` / `★ Flagged`, gold navigator pip) and launch **Review Flagged** or **Retry Missed Only** drills from the toolbar or completion summary without overwriting full-quiz best scores.
+   - **Live Timer, Accuracy & Completion Summary:** Tracks live elapsed time (`⏱ MM:SS`) and live accuracy percentage during the quiz, then displays final score, mastery badge, completion time, missed-questions review, and **Restart Full Quiz**.
+   - **Keyboard Shortcuts (Single View):** Press `A`–`D` or `1`–`4` to answer, `←` / `→` to navigate, `Enter` / `Space` to advance after answering, and `F` to flag/unflag the current question.
+   - **Verbatim Exports:** Export any unlocked reviewer as **Bulk-Paste-compatible `.json`** or a **standalone offline `.html`** quiz with Normal/Random Order (reshuffling on Reset), Study Mode, inline feedback, and XSS-safe escaping.
 5. **Health Check Endpoint:**
    - Public `GET /api/health` returns HTTP `200` with `{ ok: true, storage: "local" | "supabase", uptimeSeconds }` (no secrets or URLs exposed) for uptime monitors and Render health checks.
 
