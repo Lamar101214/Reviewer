@@ -345,6 +345,12 @@ label {
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.grid .card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(46, 204, 113, 0.42);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
 }
 .card-vault {
   border-left: 3px solid var(--sovereign-gold);
@@ -513,6 +519,7 @@ label {
   border-radius: var(--radius);
   padding: 20px;
   margin-bottom: 16px;
+  animation: fadeSlideIn 0.18s ease-out;
 }
 .q-card-header {
   display: flex;
@@ -759,5 +766,103 @@ th {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@keyframes fadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ==================== PASSWORD VISIBILITY TOGGLE ==================== */
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.password-field input {
+  padding-right: 68px;
+}
+.password-toggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 4px 9px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  border-radius: 6px;
+  background: var(--surface-elevated);
+  color: var(--text-steel);
+  border: 1px solid var(--border-titanium);
+  line-height: 1.25;
+}
+.password-toggle:hover:not(:disabled) {
+  color: var(--doom-glow);
+  border-color: var(--doom-emerald);
+  background: #222B27;
+}
+
+/* ==================== STREAK PILL & ACCESSIBILITY ==================== */
+.quiz-streak-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--sovereign-gold);
+  background: var(--sovereign-gold-tint);
+  border: 1px solid rgba(201, 162, 39, 0.4);
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--doom-glow);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .q-card,
+  .toast,
+  .card {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ==================== MOBILE RESPONSIVE POLISH ==================== */
+@media (max-width: 640px) {
+  .container {
+    padding: 18px 14px 56px;
+  }
+  .quiz-header {
+    padding: 15px;
+  }
+  .quiz-header .btn-sm {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+  #quiz-nav-footer {
+    flex-wrap: wrap;
+    gap: 8px !important;
+  }
+  #quiz-nav-footer button {
+    flex: 1 1 auto;
+    min-width: 110px;
+  }
+  .library-filter-controls {
+    width: 100%;
+    max-width: none !important;
   }
 }

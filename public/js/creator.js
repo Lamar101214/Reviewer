@@ -210,6 +210,7 @@ export function initCreator(onSavedNavigate) {
           : `Extracted ${extracted.length} verbatim question${extracted.length === 1 ? '' : 's'}!`,
         'success'
       );
+      warnIfDuplicateQuestions(state.draftQuestions);
 
       // Switch to editor view so user/admin can verify & tweak verbatim output before saving
       setCreatorMode('manual');
@@ -226,6 +227,13 @@ export function initCreator(onSavedNavigate) {
   document.getElementById('btn-add-manual-q').addEventListener('click', () => {
     addBlankQuestion();
     renderQuestionEditor();
+    const items = document.querySelectorAll('#manual-questions-list .manual-q-item');
+    const lastItem = items[items.length - 1];
+    if (lastItem) {
+      lastItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const textarea = lastItem.querySelector('textarea[data-field="question"]');
+      if (textarea) textarea.focus({ preventScroll: true });
+    }
   });
 
   document.getElementById('btn-toggle-bulk').addEventListener('click', () => {
@@ -246,6 +254,7 @@ export function initCreator(onSavedNavigate) {
       document.getElementById('bulk-json-box').classList.add('hidden');
       renderQuestionEditor();
       showToast(`Loaded ${state.draftQuestions.length} question${state.draftQuestions.length === 1 ? '' : 's'} into builder.`, 'success');
+      warnIfDuplicateQuestions(state.draftQuestions);
     } catch (err) {
       alertBox.textContent = 'Invalid JSON format: ' + err.message;
       alertBox.classList.remove('hidden');
@@ -335,6 +344,7 @@ export function initCreator(onSavedNavigate) {
 
     const saveBtn = document.getElementById('btn-save-reviewer');
     if (saveBtn.disabled) return;
+    warnIfDuplicateQuestions(state.draftQuestions);
     saveBtn.disabled = true;
     saveBtn.textContent = isEditing ? 'Updating...' : 'Saving...';
 
@@ -383,6 +393,31 @@ export function initCreator(onSavedNavigate) {
       saveBtn.textContent = state.editingReviewerId ? 'Update Reviewer' : 'Save Reviewer';
     }
   });
+}
+
+function countDuplicateQuestions(questions) {
+  const seen = new Set();
+  let dupCount = 0;
+  for (const q of (questions || [])) {
+    const normalized = String(q?.question || '').trim().toLowerCase();
+    if (!normalized) continue;
+    if (seen.has(normalized)) {
+      dupCount++;
+    } else {
+      seen.add(normalized);
+    }
+  }
+  return dupCount;
+}
+
+function warnIfDuplicateQuestions(questions) {
+  const dupCount = countDuplicateQuestions(questions);
+  if (dupCount > 0) {
+    showToast(
+      `Note: ${dupCount} duplicate question text(s) detected in draft — review before saving.`,
+      'warning'
+    );
+  }
 }
 
 function normalizeQuestion(q, idx) {

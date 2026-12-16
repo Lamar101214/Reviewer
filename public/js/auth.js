@@ -1,7 +1,48 @@
 import { api, showToast } from './api.js';
 import { state } from './state.js';
 
+let passwordToggleAttached = false;
+
+function resetPasswordFields(root = document) {
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  root.querySelectorAll('.password-toggle[data-toggle-pass]').forEach(btn => {
+    const input = document.getElementById(btn.dataset.togglePass);
+    if (input) input.type = 'password';
+    btn.textContent = 'Show';
+    btn.setAttribute('aria-label', 'Show password');
+  });
+}
+
+function initPasswordToggles() {
+  if (passwordToggleAttached) return;
+  passwordToggleAttached = true;
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button.password-toggle[data-toggle-pass]');
+    if (!btn) return;
+    const input = document.getElementById(btn.dataset.togglePass);
+    if (!input) return;
+    const isPassword = input.type === 'password';
+    input.type = isPassword ? 'text' : 'password';
+    btn.textContent = isPassword ? 'Hide' : 'Show';
+    btn.setAttribute('aria-label', isPassword ? 'Hide password' : 'Show password');
+  });
+
+  if (typeof MutationObserver !== 'undefined') {
+    ['unlock-modal', 'password-modal'].forEach(modalId => {
+      const modal = document.getElementById(modalId);
+      if (!modal) return;
+      const observer = new MutationObserver(() => {
+        resetPasswordFields(modal);
+      });
+      observer.observe(modal, { attributes: true, attributeFilter: ['class'] });
+    });
+  }
+}
+
 export function initAuth(onAuthenticated) {
+  initPasswordToggles();
+
   const loginForm = document.getElementById('login-form');
   const registerForm = document.getElementById('register-form');
   const tabSignin = document.getElementById('tab-signin');
@@ -14,6 +55,8 @@ export function initAuth(onAuthenticated) {
     tabSignin.className = 'btn-primary btn-sm';
     tabSignup.className = 'btn-secondary btn-sm';
     errBox.classList.add('hidden');
+    resetPasswordFields(loginForm);
+    resetPasswordFields(registerForm);
   });
 
   tabSignup.addEventListener('click', () => {
@@ -22,6 +65,8 @@ export function initAuth(onAuthenticated) {
     tabSignup.className = 'btn-primary btn-sm';
     tabSignin.className = 'btn-secondary btn-sm';
     errBox.classList.add('hidden');
+    resetPasswordFields(loginForm);
+    resetPasswordFields(registerForm);
   });
 
   loginForm.addEventListener('submit', async (e) => {
@@ -79,12 +124,14 @@ export function initAuth(onAuthenticated) {
       curPasswordInput.value = '';
       newPasswordInput.value = '';
       confirmNewPasswordInput.value = '';
+      resetPasswordFields(passwordModal);
       passwordError.classList.add('hidden');
       passwordModal.classList.remove('hidden');
       curPasswordInput.focus();
     });
 
     btnCancelPassword.addEventListener('click', () => {
+      resetPasswordFields(passwordModal);
       passwordModal.classList.add('hidden');
     });
 

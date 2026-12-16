@@ -5,12 +5,15 @@ import { refreshLibrary } from './library.js';
 const LETTERS = ['A', 'B', 'C', 'D'];
 const STORAGE_KEY_ORDER = 'syntax3b_quiz_order';
 const STORAGE_KEY_AUTO_NEXT = 'syntax3b_auto_next';
+const STORAGE_KEY_PROG_PREFIX = 'syntax3b_prog_';
 const AUTO_NEXT_DELAY_MS = 650;
 
 let keyboardListenerAttached = false;
 let sessionListenerAttached = false;
 let autoNextTimeoutId = null;
 let quizTimerIntervalId = null;
+let answerStreak = 0;
+let quizSearchQuery = '';
 
 function readStorage(key, fallback) {
   try {
@@ -29,6 +32,175 @@ function writeStorage(key, value) {
   } catch {
     // Ignore storage quota or privacy-mode errors
   }
+}
+
+function removeStorage(key) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getProgressKey(userId, reviewerId) {
+  if (!userId || !reviewerId) return null;
+  return `${STORAGE_KEY_PROG_PREFIX}${userId}_${reviewerId}`;
+}
+
+function getCurrentElapsedSeconds() {
+  if (state.quizStartedAt) {
+    return Math.max(0, Math.floor((Date.now() - state.quizStartedAt) / 1000));
+  }
+  return Math.max(0, Math.floor(Number(state.quizElapsedSec) || 0));
+}
+
+function clearQuizProgress(reviewerId = state.activeQuiz?.id) {
+  const key = getProgressKey(state.currentUser?.id, reviewerId);
+  if (!key) return;
+  removeStorage(key);
+}
+
+function saveQuizProgress() {
+  const userId = state.currentUser?.id;
+  const reviewer = state.activeQuiz;
+  if (!userId || !reviewer?.id) return;
+
+  const items = getActiveItems();
+  const answeredCount = Object.keys(state.userAnswers || {}).length;
+  if (items.length === 0 || answeredCount <= 0 || answeredCount >= items.length) {
+    clearQuizProgress(reviewer.id);
+    return;
+  }
+
+  const key = getProgressKey(userId, reviewer.id);
+  if (!key) return;
+
+  const payload = {
+    questionCount: (reviewer.questions || []).length,
+    quizOrder: state.quizOrder === 'random' ? 'random' : 'normal',
+    retryMissedOnly: Boolean(state.retryMissedOnly),
+    drillMode: state.drillMode || null,
+    drillOrigIndices: isDrillRun() ? items.map(it => it.origIndex) : null,
+    itemSpecs: items.map(it => ({
+      origIndex: it.origIndex,
+      optionOrder: getOptionOrder(it).slice()
+    })),
+    userAnswers: { ...state.userAnswers },
+    currentQIndex: state.currentQIndex,
+    elapsedSeconds: getCurrentElapsedSeconds(),
+    flaggedOrigIndices: Array.from(getFlaggedSet())
+  };
+
+  try {
+    writeStorage(key, JSON.stringify(payload));
+  } catch {
+    // Ignore serialization or storage errors
+  }
+}
+
+function isValidOptionOrder(optionOrder) {
+  if (!Array.isArray(optionOrder) || optionOrder.length !== 4) return false;
+  const set = new Set(optionOrder);
+  return set.size === 4 && LETTERS.every(l => set.has(l));
+}
+
+function loadQuizProgress(userId, reviewerId, questions) {
+  const key = getProgressKey(userId, reviewerId);
+  if (!key || !Array.isArray(questions) || questions.length === 0) return null;
+
+  const raw = readStorage(key, null);
+  if (!raw) return null;
+
+  try {
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object') {
+      removeStorage(key);
+      return null;
+    }
+    if (saved.questionCount !== questions.length) {
+      removeStorage(key);
+      return null;
+    }
+    if (!Array.isArray(saved.itemSpecs) || saved.itemSpecs.length === 0 || saved.itemSpecs.length > questions.length) {
+      removeStorage(key);
+      return null;
+    }
+
+    const seenOrig = new Set();
+    for (const spec of saved.itemSpecs) {
+      if (
+        !spec ||
+        !Number.isInteger(spec.origIndex) ||
+        spec.origIndex < 0 ||
+        spec.origIndex >= questions.length ||
+        seenOrig.has(spec.origIndex) ||
+        !isValidOptionOrder(spec.optionOrder)
+      ) {
+        removeStorage(key);
+        return null;
+      }
+      seenOrig.add(spec.origIndex);
+    }
+
+    if (!saved.userAnswers || typeof saved.userAnswers !== 'object') {
+      removeStorage(key);
+      return null;
+    }
+
+    const cleanAnswers = {};
+    for (const [idxKey, val] of Object.entries(saved.userAnswers)) {
+      const idx = Number(idxKey);
+      if (Number.isInteger(idx) && idx >= 0 && idx < saved.itemSpecs.length && LETTERS.includes(val)) {
+        cleanAnswers[idx] = val;
+      }
+    }
+
+    const answeredCount = Object.keys(cleanAnswers).length;
+    if (answeredCount <= 0 || answeredCount >= saved.itemSpecs.length) {
+      removeStorage(key);
+      return null;
+    }
+
+    const safeIndex = Number.isInteger(saved.currentQIndex)
+      ? Math.max(0, Math.min(saved.itemSpecs.length - 1, saved.currentQIndex))
+      : 0;
+
+    const cleanFlags = Array.isArray(saved.flaggedOrigIndices)
+      ? saved.flaggedOrigIndices.filter(i => Number.isInteger(i) && i >= 0 && i < questions.length)
+      : [];
+
+    const safeElapsed = Math.max(0, Math.floor(Number(saved.elapsedSeconds) || 0));
+    const drillMode = saved.drillMode === 'flagged'
+      ? 'flagged'
+      : (saved.drillMode === 'missed' || saved.retryMissedOnly ? 'missed' : null);
+
+    return {
+      quizOrder: saved.quizOrder === 'random' ? 'random' : 'normal',
+      drillMode,
+      itemSpecs: saved.itemSpecs,
+      userAnswers: cleanAnswers,
+      answeredCount,
+      currentQIndex: safeIndex,
+      elapsedSeconds: safeElapsed,
+      flaggedOrigIndices: cleanFlags
+    };
+  } catch {
+    removeStorage(key);
+    return null;
+  }
+}
+
+function clearQuizSearch() {
+  quizSearchQuery = '';
+  const searchInput = document.getElementById('quiz-search');
+  if (searchInput) searchInput.value = '';
+}
+
+function syncSearchWrap() {
+  const wrap = document.getElementById('quiz-search-wrap');
+  if (!wrap) return;
+  wrap.classList.toggle('hidden', state.quizViewMode !== 'all');
 }
 
 function fisherYates(list) {
@@ -123,19 +295,20 @@ function stopQuizTimer() {
   renderTimerDisplay();
 }
 
-function resetAndStartQuizTimer() {
+function resetAndStartQuizTimer(initialSeconds = 0) {
   if (quizTimerIntervalId !== null) {
     clearInterval(quizTimerIntervalId);
     quizTimerIntervalId = null;
   }
-  state.quizElapsedSec = 0;
+  const safeInit = Math.max(0, Math.floor(Number(initialSeconds) || 0));
+  state.quizElapsedSec = safeInit;
   const items = getActiveItems();
   if (items.length === 0) {
     state.quizStartedAt = null;
     renderTimerDisplay();
     return;
   }
-  state.quizStartedAt = Date.now();
+  state.quizStartedAt = Date.now() - (safeInit * 1000);
   renderTimerDisplay();
   quizTimerIntervalId = setInterval(() => {
     const viewQuiz = document.getElementById('view-quiz');
@@ -329,6 +502,7 @@ function startFlaggedDrill() {
   }
 
   clearAutoNextTimer();
+  answerStreak = 0;
   setDrillMode('flagged');
   state.quizItems = buildQuizItems(flaggedEntries, {
     shuffleQuestions: state.shuffleQuestions,
@@ -336,6 +510,7 @@ function startFlaggedDrill() {
   });
   state.userAnswers = {};
   state.currentQIndex = 0;
+  clearQuizProgress();
   hideSummary();
   resetAndStartQuizTimer();
   renderQuiz();
@@ -353,6 +528,7 @@ function toggleFlagForOrigIndex(origIndex) {
     flagged.add(origIndex);
   }
   syncFlaggedButton();
+  saveQuizProgress();
   renderQuiz();
 }
 
@@ -481,6 +657,7 @@ function renderSummary(items, correctCount) {
   if (retryBtn) {
     retryBtn.addEventListener('click', () => {
       clearAutoNextTimer();
+      answerStreak = 0;
       setDrillMode('missed');
       state.quizItems = buildQuizItems(
         missedEntries.map(({ item }) => ({ q: item.q, origIndex: item.origIndex })),
@@ -491,6 +668,7 @@ function renderSummary(items, correctCount) {
       );
       state.userAnswers = {};
       state.currentQIndex = 0;
+      clearQuizProgress();
       hideSummary();
       resetAndStartQuizTimer();
       renderQuiz();
@@ -516,6 +694,8 @@ function renderSummary(items, correctCount) {
 function restartFullQuiz({ silentToast = false } = {}) {
   if (!state.activeQuiz) return;
   clearAutoNextTimer();
+  answerStreak = 0;
+  clearQuizProgress();
   const prevItems = getActiveItems();
   setDrillMode(null);
   state.userAnswers = {};
@@ -538,20 +718,43 @@ export async function openQuizById(id) {
     const data = await api(`/api/reviewers/${id}`);
     clearAutoNextTimer();
     stopQuizTimer();
+    answerStreak = 0;
+    clearQuizSearch();
 
     const savedOrder = readStorage(STORAGE_KEY_ORDER, 'normal') === 'random' ? 'random' : 'normal';
     const savedAutoNext = readStorage(STORAGE_KEY_AUTO_NEXT, 'false') === 'true';
 
     state.activeQuiz = data.reviewer;
-    state.userAnswers = {};
-    state.currentQIndex = 0;
     state.studyMode = false;
     state.quizViewMode = 'single';
-    state.flaggedQuestions = new Set();
-    setQuizOrderPreference(savedOrder);
     setAutoNextPreference(savedAutoNext);
-    setDrillMode(null);
-    state.quizItems = buildQuizItems(state.activeQuiz.questions || []);
+
+    const questions = state.activeQuiz.questions || [];
+    const restored = loadQuizProgress(state.currentUser?.id, state.activeQuiz.id, questions);
+    let initialElapsedSec = 0;
+
+    if (restored) {
+      state.quizOrder = restored.quizOrder;
+      state.shuffleQuestions = restored.quizOrder === 'random';
+      state.shuffleOptions = restored.quizOrder === 'random';
+      setDrillMode(restored.drillMode);
+      state.quizItems = restored.itemSpecs.map(spec => ({
+        q: questions[spec.origIndex],
+        origIndex: spec.origIndex,
+        optionOrder: spec.optionOrder.slice()
+      }));
+      state.userAnswers = restored.userAnswers;
+      state.currentQIndex = restored.currentQIndex;
+      state.flaggedQuestions = new Set(restored.flaggedOrigIndices);
+      initialElapsedSec = restored.elapsedSeconds;
+    } else {
+      state.userAnswers = {};
+      state.currentQIndex = 0;
+      state.flaggedQuestions = new Set();
+      setQuizOrderPreference(savedOrder);
+      setDrillMode(null);
+      state.quizItems = buildQuizItems(questions);
+    }
 
     document.getElementById('workspace-tabs').classList.add('hidden');
     ['library', 'creator', 'admin'].forEach(v => document.getElementById('view-' + v).classList.add('hidden'));
@@ -563,10 +766,15 @@ export async function openQuizById(id) {
     syncOrderButtons();
     syncAutoNextButton();
     syncFlaggedButton();
+    syncSearchWrap();
     hideSummary();
-    resetAndStartQuizTimer();
+    resetAndStartQuizTimer(initialElapsedSec);
 
     renderQuiz();
+
+    if (restored) {
+      showToast(`Resumed progress (${restored.answeredCount}/${state.quizItems.length})!`, 'info');
+    }
   } catch (err) {
     showToast(err?.message || 'Failed to open reviewer.', 'error');
   }
@@ -586,11 +794,20 @@ export function renderQuiz() {
   const scoreText = answeredCount >= 1
     ? `Score: ${correctCount} / ${total} (${Math.round((correctCount / answeredCount) * 100)}% accuracy)`
     : `Score: ${correctCount} / ${total}`;
-  document.getElementById('quiz-score-text').textContent = scoreText;
+  const scoreEl = document.getElementById('quiz-score-text');
+  scoreEl.textContent = scoreText;
+  if (answerStreak >= 2) {
+    const streakEl = document.createElement('span');
+    streakEl.className = 'quiz-streak-pill';
+    streakEl.textContent = `• 🔥 ${answerStreak} streak`;
+    scoreEl.appendChild(document.createTextNode(' '));
+    scoreEl.appendChild(streakEl);
+  }
   document.getElementById('quiz-answered-text').textContent =
     `Answered: ${answeredCount} / ${total} (${total > 0 ? Math.round((answeredCount / total) * 100) : 0}%)`;
   document.getElementById('quiz-progress').style.width = `${total > 0 ? (answeredCount / total) * 100 : 0}%`;
   renderTimerDisplay();
+  syncSearchWrap();
 
   // Numbered Navigator Pills
   const pillsEl = document.getElementById('quiz-pills');
@@ -621,7 +838,9 @@ export function renderQuiz() {
       clearAutoNextTimer();
       state.quizViewMode = 'single';
       state.currentQIndex = idx;
+      clearQuizSearch();
       syncViewButtons();
+      saveQuizProgress();
       renderQuiz();
     });
     pillsEl.appendChild(p);
@@ -652,10 +871,33 @@ export function renderQuiz() {
   document.getElementById('quiz-nav-footer').classList.toggle('hidden', !isSingle);
   document.getElementById('btn-prev-q').disabled = state.currentQIndex === 0;
   document.getElementById('btn-next-q').disabled = state.currentQIndex >= total - 1;
+  const nextUnansweredBtn = document.getElementById('btn-next-unanswered');
+  if (nextUnansweredBtn) {
+    nextUnansweredBtn.disabled = answeredCount >= total;
+  }
 
-  const listToShow = isSingle
+  let listToShow = isSingle
     ? [{ item: items[state.currentQIndex], itemIdx: state.currentQIndex }]
     : items.map((item, itemIdx) => ({ item, itemIdx }));
+
+  if (!isSingle && quizSearchQuery.trim()) {
+    const needle = quizSearchQuery.trim().toLowerCase();
+    listToShow = listToShow.filter(({ item }) => {
+      const qText = String(item.q.question || '').toLowerCase();
+      if (qText.includes(needle)) return true;
+      return LETTERS.some(l => String(item.q.options?.[l] || '').toLowerCase().includes(needle));
+    });
+
+    if (listToShow.length === 0) {
+      const noMatchCard = document.createElement('div');
+      noMatchCard.className = 'card';
+      noMatchCard.style.textAlign = 'center';
+      noMatchCard.style.padding = '32px';
+      noMatchCard.innerHTML = '<p style="color:var(--text-steel);">No matching questions.</p>';
+      bodyEl.appendChild(noMatchCard);
+      return;
+    }
+  }
 
   listToShow.forEach(({ item, itemIdx }) => {
     const { q, origIndex } = item;
@@ -730,11 +972,21 @@ function handleAnswer(itemIdx, origLetter) {
   state.userAnswers[itemIdx] = origLetter;
 
   const items = getActiveItems();
+  const answeredItem = items[itemIdx];
+  if (answeredItem && origLetter === answeredItem.q.answer) {
+    answerStreak++;
+  } else {
+    answerStreak = 0;
+  }
+
   const totalOriginal = (state.activeQuiz?.questions || []).length;
   const allAnswered = items.length > 0 && Object.keys(state.userAnswers).length === items.length;
 
   if (allAnswered) {
     stopQuizTimer();
+    clearQuizProgress();
+  } else {
+    saveQuizProgress();
   }
 
   renderQuiz();
@@ -786,6 +1038,7 @@ function handleAnswer(itemIdx, origLetter) {
         const currentItems = getActiveItems();
         if (nextIdx >= 0 && nextIdx < currentItems.length && !state.userAnswers[nextIdx]) {
           state.currentQIndex = nextIdx;
+          saveQuizProgress();
           renderQuiz();
         }
       }, AUTO_NEXT_DELAY_MS);
@@ -802,6 +1055,7 @@ export function initQuiz(onBackToLibrary) {
   document.getElementById('btn-exit-quiz').addEventListener('click', async () => {
     clearAutoNextTimer();
     stopQuizTimer();
+    saveQuizProgress();
     try {
       await refreshLibrary();
     } catch (err) {
@@ -813,6 +1067,7 @@ export function initQuiz(onBackToLibrary) {
   document.getElementById('btn-view-single').addEventListener('click', () => {
     clearAutoNextTimer();
     state.quizViewMode = 'single';
+    clearQuizSearch();
     syncViewButtons();
     renderQuiz();
   });
@@ -824,6 +1079,14 @@ export function initQuiz(onBackToLibrary) {
     renderQuiz();
   });
 
+  const quizSearchInput = document.getElementById('quiz-search');
+  if (quizSearchInput) {
+    quizSearchInput.addEventListener('input', () => {
+      quizSearchQuery = quizSearchInput.value || '';
+      renderQuiz();
+    });
+  }
+
   document.getElementById('btn-order-normal').addEventListener('click', () => {
     if (!state.activeQuiz) return;
     clearAutoNextTimer();
@@ -831,6 +1094,8 @@ export function initQuiz(onBackToLibrary) {
       showToast('Already in Normal Order.', 'info');
       return;
     }
+    answerStreak = 0;
+    clearQuizProgress();
     setQuizOrderPreference('normal');
     setDrillMode(null);
     state.userAnswers = {};
@@ -849,6 +1114,8 @@ export function initQuiz(onBackToLibrary) {
   document.getElementById('btn-order-random').addEventListener('click', () => {
     if (!state.activeQuiz) return;
     clearAutoNextTimer();
+    answerStreak = 0;
+    clearQuizProgress();
     const wasRandom = isRandomOrder() && !isDrillRun();
     const prevItems = getActiveItems();
     setQuizOrderPreference('random');
@@ -902,15 +1169,33 @@ export function initQuiz(onBackToLibrary) {
     clearAutoNextTimer();
     if (state.currentQIndex > 0) {
       state.currentQIndex--;
+      saveQuizProgress();
       renderQuiz();
     }
   });
+
+  const nextUnansweredBtn = document.getElementById('btn-next-unanswered');
+  if (nextUnansweredBtn) {
+    nextUnansweredBtn.addEventListener('click', () => {
+      clearAutoNextTimer();
+      const items = getActiveItems();
+      const nextIdx = findNextUnansweredIndex(items, state.currentQIndex);
+      if (nextIdx !== -1) {
+        state.currentQIndex = nextIdx;
+        saveQuizProgress();
+        renderQuiz();
+      } else if (items.length > 0 && !state.userAnswers[state.currentQIndex]) {
+        showToast('You are already on the only remaining unanswered question.', 'info');
+      }
+    });
+  }
 
   document.getElementById('btn-next-q').addEventListener('click', () => {
     clearAutoNextTimer();
     const items = getActiveItems();
     if (state.activeQuiz && state.currentQIndex < items.length - 1) {
       state.currentQIndex++;
+      saveQuizProgress();
       renderQuiz();
     }
   });
@@ -1056,6 +1341,7 @@ export function initQuiz(onBackToLibrary) {
           e.preventDefault();
           clearAutoNextTimer();
           state.currentQIndex--;
+          saveQuizProgress();
           renderQuiz();
         }
         return;
@@ -1066,6 +1352,7 @@ export function initQuiz(onBackToLibrary) {
           e.preventDefault();
           clearAutoNextTimer();
           state.currentQIndex++;
+          saveQuizProgress();
           renderQuiz();
         }
         return;
@@ -1081,11 +1368,13 @@ export function initQuiz(onBackToLibrary) {
           clearAutoNextTimer();
           if (state.currentQIndex < items.length - 1) {
             state.currentQIndex++;
+            saveQuizProgress();
             renderQuiz();
           } else {
             const nextUnanswered = findNextUnansweredIndex(items, state.currentQIndex);
             if (nextUnanswered !== -1) {
               state.currentQIndex = nextUnanswered;
+              saveQuizProgress();
               renderQuiz();
             }
           }

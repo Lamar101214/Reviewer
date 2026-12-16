@@ -6,6 +6,48 @@ import { openReviewerForEdit } from './creator.js';
 let pendingUnlockId = null;
 let pendingAdminDistId = null;
 
+const VALID_ANSWER_LETTERS = new Set(['A', 'B', 'C', 'D']);
+
+function getSavedProgressInfo(userId, rev) {
+  if (!userId || !rev?.id) return null;
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(`syntax3b_prog_${userId}_${rev.id}`);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object') return null;
+    if (saved.questionCount !== rev.questionCount) return null;
+    if (!Array.isArray(saved.itemSpecs) || saved.itemSpecs.length === 0) return null;
+    if (!saved.userAnswers || typeof saved.userAnswers !== 'object') return null;
+
+    const total = saved.itemSpecs.length;
+    let answered = 0;
+    for (const [idxKey, val] of Object.entries(saved.userAnswers)) {
+      const idx = Number(idxKey);
+      if (Number.isInteger(idx) && idx >= 0 && idx < total && VALID_ANSWER_LETTERS.has(val)) {
+        answered++;
+      }
+    }
+    if (answered > 0 && answered < total) {
+      return { answered, total };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function clearSavedProgressForReviewer(userId, reviewerId) {
+  if (!userId || !reviewerId) return;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(`syntax3b_prog_${userId}_${reviewerId}`);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export async function refreshLibrary() {
   const data = await api('/api/reviewers');
   state.myReviewers = data.myReviewers || [];
@@ -14,11 +56,46 @@ export async function refreshLibrary() {
 }
 
 export function renderLibrary() {
+  const btnDist = document.getElementById('filter-distributed');
+  const btnMine = document.getElementById('filter-mine');
+  if (btnDist) {
+    btnDist.textContent = `Admin Distributed Vault (${state.distributedReviewers.length})`;
+  }
+  if (btnMine) {
+    btnMine.textContent = `My Personal Library (${state.myReviewers.length})`;
+  }
+
   const query = (document.getElementById('search-library').value || '').toLowerCase();
+  const sortMode = document.getElementById('sort-library')?.value || 'newest';
   const source = state.libraryTab === 'distributed' ? state.distributedReviewers : state.myReviewers;
   const filtered = source.filter(r =>
     r.title.toLowerCase().includes(query) || (r.subject || '').toLowerCase().includes(query)
   );
+
+  if (sortMode === 'title') {
+    filtered.sort((a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' }));
+  } else if (sortMode === 'items') {
+    filtered.sort((a, b) =>
+      ((b.questionCount || 0) - (a.questionCount || 0)) ||
+      (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' })
+    );
+  } else if (sortMode === 'score') {
+    filtered.sort((a, b) => {
+      const aPct = a.bestScore ? Number(a.bestScore.pct ?? -1) : -1;
+      const bPct = b.bestScore ? Number(b.bestScore.pct ?? -1) : -1;
+      if (bPct !== aPct) return bPct - aPct;
+      const aScore = a.bestScore ? Number(a.bestScore.score ?? -1) : -1;
+      const bScore = b.bestScore ? Number(b.bestScore.score ?? -1) : -1;
+      if (bScore !== aScore) return bScore - aScore;
+      return (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' });
+    });
+  } else {
+    filtered.sort((a, b) => {
+      const aTime = Date.parse(a.createdAt || a.updatedAt || '') || 0;
+      const bTime = Date.parse(b.createdAt || b.updatedAt || '') || 0;
+      return bTime - aTime;
+    });
+  }
 
   const grid = document.getElementById('library-grid');
   const empty = document.getElementById('library-empty');
@@ -31,6 +108,7 @@ export function renderLibrary() {
   empty.classList.add('hidden');
 
   const isAdmin = state.currentUser?.role === 'admin';
+  const userId = state.currentUser?.id;
 
   filtered.forEach(rev => {
     const card = document.createElement('div');
@@ -46,10 +124,15 @@ export function renderLibrary() {
       ? `<span class="badge badge-admin">Best: ${rev.bestScore.score}/${rev.bestScore.total} (${rev.bestScore.pct}%)</span>`
       : '';
 
+    const progress = rev.isUnlocked ? getSavedProgressInfo(userId, rev) : null;
+    const progressBadge = progress
+      ? `<span class="badge badge-user">In Progress: ${progress.answered}/${progress.total}</span>`
+      : '';
+
     const safeId = escapeHtml(rev.id);
 
     const primaryBtn = rev.isUnlocked
-      ? `<button type="button" class="btn-primary btn-sm" data-action="start" data-id="${safeId}">Start Reviewer</button>`
+      ? `<button type="button" class="btn-primary btn-sm" data-action="start" data-id="${safeId}">${progress ? 'Resume Reviewer' : 'Start Reviewer'}</button>`
       : `<button type="button" class="btn-gold btn-sm" data-action="unlock" data-id="${safeId}" data-title="${escapeHtml(rev.title)}">Enter Password 🔒</button>`;
 
     const canEdit = isAdmin || rev.ownerId === state.currentUser?.id;
@@ -76,6 +159,7 @@ export function renderLibrary() {
           ${lockBadge}
           <span class="badge badge-private">${rev.questionCount} Items</span>
           ${scoreBadge}
+          ${progressBadge}
         </div>
         <div class="card-title">${escapeHtml(rev.title)}</div>
         <div class="card-meta">${escapeHtml(rev.subject || 'General')} • Forged by ${escapeHtml(rev.ownerUsername || 'User')}</div>
@@ -110,6 +194,10 @@ export function initLibrary() {
   });
 
   document.getElementById('search-library').addEventListener('input', renderLibrary);
+  const sortSelect = document.getElementById('sort-library');
+  if (sortSelect) {
+    sortSelect.addEventListener('change', renderLibrary);
+  }
 
   // Delegated card actions
   document.getElementById('library-grid').addEventListener('click', async (e) => {
@@ -167,6 +255,7 @@ export function initLibrary() {
 
       try {
         await api(`/api/reviewers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        clearSavedProgressForReviewer(state.currentUser?.id, id);
         await refreshLibrary();
         showToast('Reviewer deleted.', 'success');
       } catch (err) {

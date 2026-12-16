@@ -1060,6 +1060,90 @@ describe('i. Frontend Static & Security Checks', () => {
     );
   });
 
+  it('UX polish controls: Next Unanswered, in-quiz search, streak, library sort/counts, password toggles, creator dup-check, and progress key consistency', () => {
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'doom-theme.css'), 'utf8');
+    const quizSrc = fs.readFileSync(path.join(publicJsDir, 'quiz.js'), 'utf8');
+    const librarySrc = fs.readFileSync(path.join(publicJsDir, 'library.js'), 'utf8');
+    const authSrc = fs.readFileSync(path.join(publicJsDir, 'auth.js'), 'utf8');
+    const creatorSrc = fs.readFileSync(path.join(publicJsDir, 'creator.js'), 'utf8');
+
+    // 1. Required polish DOM IDs exist in index.html
+    for (const requiredId of [
+      'btn-next-unanswered',
+      'quiz-search-wrap',
+      'quiz-search',
+      'sort-library'
+    ]) {
+      assert.ok(
+        new RegExp(`id=["']${requiredId}["']`).test(html),
+        `public/index.html must contain #${requiredId}`
+      );
+    }
+
+    // 2. Every .password-toggle[data-toggle-pass] targets an existing password input in index.html
+    const toggleMatches = [
+      ...html.matchAll(/<button[^>]*class=["'][^"']*\bpassword-toggle\b[^"']*["'][^>]*data-toggle-pass=["']([^"']+)["'][^>]*>/g)
+    ];
+    const toggleTargets = toggleMatches.map((m) => m[1]);
+    const expectedTargets = [
+      'login-password',
+      'reg-password',
+      'unlock-password-input',
+      'cur-password',
+      'new-password',
+      'confirm-new-password'
+    ];
+    assert.deepEqual(
+      toggleTargets.slice().sort(),
+      expectedTargets.slice().sort(),
+      `Expected all 6 password-toggle targets, got: ${JSON.stringify(toggleTargets)}`
+    );
+    for (const targetId of toggleTargets) {
+      assert.ok(
+        new RegExp(`<input[^>]*type=["']password["'][^>]*id=["']${targetId}["']|<input[^>]*id=["']${targetId}["'][^>]*type=["']password["']`).test(html),
+        `data-toggle-pass="${targetId}" must target an <input type="password" id="${targetId}">`
+      );
+    }
+
+    // Auth toggle delegation and modal/tab reset to type="password"
+    assert.ok(authSrc.includes('button.password-toggle[data-toggle-pass]'), 'auth.js must delegate .password-toggle clicks');
+    assert.ok(authSrc.includes('resetPasswordFields'), 'auth.js must reset password fields on modal/tab transitions');
+    assert.ok(authSrc.includes("'unlock-modal'") && authSrc.includes("'password-modal'"), 'auth.js must observe unlock and password modals for reset');
+
+    // 3. localStorage progress key & schema consistency between quiz.js and library.js
+    assert.ok(
+      quizSrc.includes("STORAGE_KEY_PROG_PREFIX = 'syntax3b_prog_'") &&
+        quizSrc.includes('${STORAGE_KEY_PROG_PREFIX}${userId}_${reviewerId}'),
+      'quiz.js must use syntax3b_prog_${userId}_${reviewerId} progress key'
+    );
+    assert.ok(
+      librarySrc.includes('`syntax3b_prog_${userId}_${rev.id}`') &&
+        librarySrc.includes('`syntax3b_prog_${userId}_${reviewerId}`'),
+      'library.js must use matching syntax3b_prog_${userId}_${reviewerId} progress key'
+    );
+    for (const field of ['questionCount', 'itemSpecs', 'userAnswers']) {
+      assert.ok(quizSrc.includes(field), `quiz.js progress schema must include ${field}`);
+      assert.ok(librarySrc.includes(field), `library.js progress reader must validate ${field}`);
+    }
+    assert.ok(quizSrc.includes('saveQuizProgress') && quizSrc.includes('loadQuizProgress') && quizSrc.includes('clearQuizProgress'));
+    assert.ok(librarySrc.includes('Resume Reviewer') && librarySrc.includes('In Progress:'));
+
+    // 4. Quiz Next Unanswered, streak pill, in-quiz search
+    assert.ok(quizSrc.includes('btn-next-unanswered') && quizSrc.includes('findNextUnansweredIndex'));
+    assert.ok(quizSrc.includes('quiz-streak-pill') && quizSrc.includes('answerStreak'));
+    assert.ok(quizSrc.includes('quiz-search-wrap') && quizSrc.includes('quiz-search') && quizSrc.includes('No matching questions.'));
+
+    // 5. Library sort options & live tab counts
+    assert.ok(librarySrc.includes('sort-library'));
+    assert.ok(librarySrc.includes('Admin Distributed Vault (${state.distributedReviewers.length})'));
+    assert.ok(librarySrc.includes('My Personal Library (${state.myReviewers.length})'));
+
+    // 6. Creator duplicate-question warning & CSS polish primitives
+    assert.ok(creatorSrc.includes('countDuplicateQuestions') && creatorSrc.includes('warnIfDuplicateQuestions'));
+    assert.ok(css.includes('.password-toggle') && css.includes('.quiz-streak-pill') && css.includes('prefers-reduced-motion'));
+  });
+
   it('every getElementById(...) ID in public/js/*.js exists in public/index.html or is dynamically generated in JS, and all module imports resolve', () => {
     const html = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
     const htmlIds = new Set(

@@ -53,7 +53,10 @@
           </div>
           <div class="form-group">
             <label for="login-password">Password</label>
-            <input type="password" id="login-password" autocomplete="current-password" required />
+            <div class="password-field">
+              <input type="password" id="login-password" autocomplete="current-password" required />
+              <button type="button" class="password-toggle" data-toggle-pass="login-password" aria-label="Show password">Show</button>
+            </div>
           </div>
           <button type="submit" class="btn-primary" style="width:100%;">Sign In</button>
         </form>
@@ -74,7 +77,10 @@
           </div>
           <div class="form-group">
             <label for="reg-password">Password (min 6 chars)</label>
-            <input type="password" id="reg-password" minlength="6" required />
+            <div class="password-field">
+              <input type="password" id="reg-password" minlength="6" required />
+              <button type="button" class="password-toggle" data-toggle-pass="reg-password" aria-label="Show password">Show</button>
+            </div>
           </div>
           <button type="submit" class="btn-primary" style="width:100%;">Create Account</button>
         </form>
@@ -114,8 +120,18 @@
             <button type="button" id="filter-distributed" class="btn-gold btn-sm">Admin Distributed Vault</button>
             <button type="button" id="filter-mine" class="btn-secondary btn-sm">My Personal Library</button>
           </div>
-          <div style="min-width:240px; flex:1; max-width:340px;">
-            <input type="text" id="search-library" placeholder="Filter by title or subject..." />
+          <div class="library-filter-controls" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; flex:1; max-width:520px; justify-content:flex-end;">
+            <div style="min-width:200px; flex:1;">
+              <input type="text" id="search-library" placeholder="Filter by title or subject..." />
+            </div>
+            <div style="min-width:170px;">
+              <select id="sort-library" aria-label="Sort reviewers">
+                <option value="newest">Sort: Newest</option>
+                <option value="title">Sort: Title A–Z</option>
+                <option value="items">Sort: Most Questions</option>
+                <option value="score">Sort: Best Score</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -313,10 +329,13 @@
 
         <div id="quiz-summary" class="card hidden" style="margin-bottom:16px;"></div>
 
+        <div id="quiz-search-wrap" class="hidden" style="margin-bottom:12px;"><input type="text" id="quiz-search" placeholder="Search questions or choices..." /></div>
+
         <div id="quiz-body"></div>
 
-        <div id="quiz-nav-footer" style="display:flex; justify-content:space-between; margin-top:14px;">
+        <div id="quiz-nav-footer" style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:14px;">
           <button type="button" id="btn-prev-q" class="btn-secondary">← Previous</button>
+          <button type="button" id="btn-next-unanswered" class="btn-secondary btn-sm">Next Unanswered</button>
           <button type="button" id="btn-next-q" class="btn-primary">Next →</button>
         </div>
       </section>
@@ -335,7 +354,10 @@
       <form id="unlock-form">
         <div class="form-group">
           <label for="unlock-password-input">Reviewer Password</label>
-          <input type="password" id="unlock-password-input" placeholder="Enter password..." required />
+          <div class="password-field">
+            <input type="password" id="unlock-password-input" placeholder="Enter password..." required />
+            <button type="button" class="password-toggle" data-toggle-pass="unlock-password-input" aria-label="Show password">Show</button>
+          </div>
         </div>
         <div style="display:flex; justify-content:flex-end; gap:8px;">
           <button type="button" id="btn-cancel-unlock" class="btn-secondary btn-sm">Cancel</button>
@@ -379,15 +401,24 @@
       <form id="password-form">
         <div class="form-group">
           <label for="cur-password">Current Password</label>
-          <input type="password" id="cur-password" autocomplete="current-password" required />
+          <div class="password-field">
+            <input type="password" id="cur-password" autocomplete="current-password" required />
+            <button type="button" class="password-toggle" data-toggle-pass="cur-password" aria-label="Show password">Show</button>
+          </div>
         </div>
         <div class="form-group">
           <label for="new-password">New Password (min 6 chars)</label>
-          <input type="password" id="new-password" autocomplete="new-password" minlength="6" maxlength="72" required />
+          <div class="password-field">
+            <input type="password" id="new-password" autocomplete="new-password" minlength="6" maxlength="72" required />
+            <button type="button" class="password-toggle" data-toggle-pass="new-password" aria-label="Show password">Show</button>
+          </div>
         </div>
         <div class="form-group">
           <label for="confirm-new-password">Confirm New Password</label>
-          <input type="password" id="confirm-new-password" autocomplete="new-password" minlength="6" maxlength="72" required />
+          <div class="password-field">
+            <input type="password" id="confirm-new-password" autocomplete="new-password" minlength="6" maxlength="72" required />
+            <button type="button" class="password-toggle" data-toggle-pass="confirm-new-password" aria-label="Show password">Show</button>
+          </div>
         </div>
         <div style="display:flex; justify-content:flex-end; gap:8px;">
           <button type="button" id="btn-cancel-password" class="btn-secondary btn-sm">Cancel</button>
