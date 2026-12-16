@@ -338,7 +338,7 @@ Return ONLY valid JSON matching this exact structure (no markdown code fences):
   };
   if (provider === 'openrouter') {
     headers['HTTP-Referer'] = `http://localhost:${config.PORT}`;
-    headers['X-Title'] = 'Syntax Error sa 3B';
+    headers['X-Title'] = 'Syntax Error';
   }
 
   const response = await fetch(endpoint, {

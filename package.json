@@ -1,7 +1,7 @@
 {
   "name": "syntax-error-sa-3b",
   "version": "1.0.0",
-  "description": "Syntax Error sa 3B — Modular RBAC Exam & Reviewer System",
+  "description": "Syntax Error — Modular RBAC Exam & Reviewer System",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

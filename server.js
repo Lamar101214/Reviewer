@@ -101,7 +101,7 @@ async function startServer() {
     await initDB();
     app.listen(config.PORT, () => {
       console.log('===========================================================');
-      console.log('  SYNTAX ERROR SA 3B — Sovereign RBAC Reviewer Hub');
+      console.log('  SYNTAX ERROR — Sovereign RBAC Reviewer Hub');
       console.log(`  Running at    : http://localhost:${config.PORT}`);
       console.log(`  Admin Account : ${config.ADMIN_USERNAME} (password hidden)`);
       console.log('  Sample Vault  : IT1814 Final Exam (Unlock Key: DOOM3B)');

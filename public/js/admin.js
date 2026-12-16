@@ -142,7 +142,7 @@ export function initAdmin() {
       try {
         const backupData = await api('/api/admin/backup');
         const dateStr = new Date().toISOString().slice(0, 10);
-        const filename = `syntax_error_3b_backup_${dateStr}.json`;
+        const filename = `syntax_error_backup_${dateStr}.json`;
         const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
         const objectUrl = URL.createObjectURL(blob);
 

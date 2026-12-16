@@ -1279,7 +1279,7 @@ export function initQuiz(onBackToLibrary) {
       .replace(/\u2029/g, '\\u2029');
     const html = [
       '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">',
-      `<title>${escapeHtml(state.activeQuiz.title)} — Syntax Error sa 3B</title>`,
+      `<title>${escapeHtml(state.activeQuiz.title)} — Syntax Error</title>`,
       '<style>',
       'body{font-family:system-ui,-apple-system,sans-serif;background:#0B0E0D;color:#E8ECEA;max-width:860px;margin:0 auto;padding:22px;line-height:1.5}',
       '.top{background:#141917;border:1px solid #2D3733;border-radius:12px;padding:18px;margin-bottom:18px}',

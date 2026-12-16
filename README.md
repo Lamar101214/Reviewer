@@ -1,4 +1,4 @@
-# Syntax Error sa 3B — Modular RBAC Exam & Reviewer System
+# Syntax Error — Modular RBAC Exam & Reviewer System
 
 A modular, dark-mode full-stack exam & reviewer platform styled after **Marvel's Doctor Doom** color palette, featuring Role-Based Access Control (`admin` and `user`), **Manual + Automatic Verbatim AI Reviewer Creation**, **Per-Reviewer Password-Protected Distribution**, and **Optional Supabase PostgreSQL Persistence**.
 
@@ -6,7 +6,7 @@ A modular, dark-mode full-stack exam & reviewer platform styled after **Marvel's
 
 ## Features & Architecture
 
-1. **Responsive Sovereign Dark UI & Toast UX (`Syntax Error sa 3B`):**
+1. **Responsive Sovereign Dark UI & Toast UX (`Syntax Error`):**
    - Built for **Phone, Tablet, and PC** with the Doctor Doom tactical palette (`#080B0A` Latverian Obsidian, `#1B6B4A` Doom Cloak Emerald, `#D4AF37` Sovereign Gold), custom Latverian shield favicon, zero-overflow responsive grids, and floating smooth **Scroll-to-Top** navigation.
    - Non-blocking toast notifications (`success`, `error`, `warning`, `info`), `Escape`/backdrop modal dismissal, and automatic session-expiry recovery.
 2. **Role-Based Access Control (RBAC) & Account Security:**

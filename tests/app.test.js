@@ -289,7 +289,11 @@ describe('HTTP API & End-to-End Integration', () => {
     assert.equal(spaFallback.status, 200);
     assert.match(spaFallback.headers.get('content-type') || '', /text\/html/i);
     assert.ok(spaFallback.text.includes('<!DOCTYPE html>'));
-    assert.ok(spaFallback.text.includes('Syntax Error sa 3B'));
+    assert.ok(spaFallback.text.includes('Syntax Error'));
+    const indexHtmlSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
+    const quizJsSrc = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'quiz.js'), 'utf8');
+    assert.equal(/sa 3b/i.test(indexHtmlSrc), false, 'public/index.html must not contain "sa 3B"');
+    assert.equal(/sa 3b/i.test(quizJsSrc), false, 'public/js/quiz.js must not contain "sa 3B"');
     assert.equal(spaFallback.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(spaFallback.headers.get('x-frame-options'), 'DENY');
     assert.equal(spaFallback.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
