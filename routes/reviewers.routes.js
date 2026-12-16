@@ -20,6 +20,84 @@ function toTrimmedString(val) {
   return '';
 }
 
+// Helper: Validate & sanitize reviewer title, subject, and questions (shared by POST and PUT)
+function validateReviewerContent({ title, subject, questions }) {
+  const cleanTitle = toTrimmedString(title);
+  const cleanSubject = toTrimmedString(subject) || 'General';
+
+  if (!cleanTitle) {
+    return { error: 'Reviewer title is required.' };
+  }
+  if (cleanTitle.length > 200) {
+    return { error: 'Reviewer title must be 200 characters or fewer.' };
+  }
+  if (cleanSubject.length > 120) {
+    return { error: 'Reviewer subject must be 120 characters or fewer.' };
+  }
+  if (!Array.isArray(questions) || questions.length === 0) {
+    return { error: 'At least one valid question is required.' };
+  }
+  if (questions.length > 1000) {
+    return { error: 'A reviewer cannot exceed 1000 questions.' };
+  }
+
+  // Validate & sanitize every question strictly
+  const cleanQuestions = [];
+  for (let idx = 0; idx < questions.length; idx++) {
+    const q = questions[idx];
+    const fallbackNum = idx + 1;
+    if (!q || typeof q !== 'object') {
+      return { error: `Question #${fallbackNum} is invalid.` };
+    }
+
+    const parsedNum = Number(q.number);
+    const displayNum = Number.isInteger(parsedNum) && parsedNum > 0 ? parsedNum : fallbackNum;
+
+    const questionText = toTrimmedString(q.question);
+    if (!questionText) {
+      return { error: `Question #${displayNum} is missing question text.` };
+    }
+
+    const opts = q.options && typeof q.options === 'object' ? q.options : {};
+    const optA = toTrimmedString(opts.A);
+    const optB = toTrimmedString(opts.B);
+    const optC = toTrimmedString(opts.C);
+    const optD = toTrimmedString(opts.D);
+
+    const missingOpts = [];
+    if (!optA) missingOpts.push('A');
+    if (!optB) missingOpts.push('B');
+    if (!optC) missingOpts.push('C');
+    if (!optD) missingOpts.push('D');
+
+    if (missingOpts.length > 0) {
+      return {
+        error: `Question #${displayNum} is missing option(s): ${missingOpts.join(', ')}.`
+      };
+    }
+
+    const answer = typeof q.answer === 'string' ? q.answer.trim().toUpperCase() : '';
+    if (!['A', 'B', 'C', 'D'].includes(answer)) {
+      return {
+        error: `Question #${displayNum} has an invalid answer. Answer must be A, B, C, or D.`
+      };
+    }
+
+    cleanQuestions.push({
+      number: displayNum,
+      question: questionText,
+      options: { A: optA, B: optB, C: optC, D: optD },
+      answer
+    });
+  }
+
+  return {
+    title: cleanTitle,
+    subject: cleanSubject,
+    questions: cleanQuestions
+  };
+}
+
 // Helper: Determine if currentUser has unlocked/owns a reviewer
 function canAccessReviewerContent(db, user, reviewer) {
   if (user.role === 'admin') return true;
@@ -154,76 +232,11 @@ router.post('/', requireAuth, async (req, res) => {
     const { title, subject, questions, isDistributed, distributionPassword } = req.body || {};
     const user = req.currentUser;
 
-    const cleanTitle = toTrimmedString(title);
-    const cleanSubject = toTrimmedString(subject) || 'General';
-
-    if (!cleanTitle) {
-      return res.status(400).json({ error: 'Reviewer title is required.' });
+    const validated = validateReviewerContent({ title, subject, questions });
+    if (validated.error) {
+      return res.status(400).json({ error: validated.error });
     }
-    if (cleanTitle.length > 200) {
-      return res.status(400).json({ error: 'Reviewer title must be 200 characters or fewer.' });
-    }
-    if (cleanSubject.length > 120) {
-      return res.status(400).json({ error: 'Reviewer subject must be 120 characters or fewer.' });
-    }
-    if (!Array.isArray(questions) || questions.length === 0) {
-      return res.status(400).json({ error: 'At least one valid question is required.' });
-    }
-    if (questions.length > 1000) {
-      return res.status(400).json({ error: 'A reviewer cannot exceed 1000 questions.' });
-    }
-
-    // Validate & sanitize every question strictly
-    const cleanQuestions = [];
-    for (let idx = 0; idx < questions.length; idx++) {
-      const q = questions[idx];
-      const fallbackNum = idx + 1;
-      if (!q || typeof q !== 'object') {
-        return res.status(400).json({ error: `Question #${fallbackNum} is invalid.` });
-      }
-
-      const parsedNum = Number(q.number);
-      const displayNum = Number.isInteger(parsedNum) && parsedNum > 0 ? parsedNum : fallbackNum;
-
-      const questionText = toTrimmedString(q.question);
-      if (!questionText) {
-        return res.status(400).json({
-          error: `Question #${displayNum} is missing question text.`
-        });
-      }
-
-      const opts = q.options && typeof q.options === 'object' ? q.options : {};
-      const optA = toTrimmedString(opts.A);
-      const optB = toTrimmedString(opts.B);
-      const optC = toTrimmedString(opts.C);
-      const optD = toTrimmedString(opts.D);
-
-      const missingOpts = [];
-      if (!optA) missingOpts.push('A');
-      if (!optB) missingOpts.push('B');
-      if (!optC) missingOpts.push('C');
-      if (!optD) missingOpts.push('D');
-
-      if (missingOpts.length > 0) {
-        return res.status(400).json({
-          error: `Question #${displayNum} is missing option(s): ${missingOpts.join(', ')}.`
-        });
-      }
-
-      const answer = typeof q.answer === 'string' ? q.answer.trim().toUpperCase() : '';
-      if (!['A', 'B', 'C', 'D'].includes(answer)) {
-        return res.status(400).json({
-          error: `Question #${displayNum} has an invalid answer. Answer must be A, B, C, or D.`
-        });
-      }
-
-      cleanQuestions.push({
-        number: displayNum,
-        question: questionText,
-        options: { A: optA, B: optB, C: optC, D: optD },
-        answer
-      });
-    }
+    const { title: cleanTitle, subject: cleanSubject, questions: cleanQuestions } = validated;
 
     let allowDistribute = false;
     let passwordHash = null;
@@ -263,6 +276,56 @@ router.post('/', requireAuth, async (req, res) => {
     const status = err.status || 500;
     if (status >= 500) console.error('Create reviewer error:', err);
     res.status(status).json({ error: err.message || 'Failed to save reviewer.' });
+  }
+});
+
+// PUT /api/reviewers/:id — Owner or Admin edits reviewer title, subject, and questions in place
+router.put('/:id', requireAuth, async (req, res) => {
+  try {
+    const user = req.currentUser;
+    const currentDb = loadDB();
+    const existing = currentDb.reviewers.find(r => r.id === req.params.id);
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Reviewer not found.' });
+    }
+    if (existing.ownerId !== user.id && user.role !== 'admin') {
+      return res.status(403).json({ error: 'Permission denied.' });
+    }
+
+    const { title, subject, questions } = req.body || {};
+    const validated = validateReviewerContent({ title, subject, questions });
+    if (validated.error) {
+      return res.status(400).json({ error: validated.error });
+    }
+
+    const summary = await updateDB((draft) => {
+      const reviewer = draft.reviewers.find(r => r.id === req.params.id);
+      if (!reviewer) {
+        const err = new Error('Reviewer not found.');
+        err.status = 404;
+        throw err;
+      }
+      if (reviewer.ownerId !== user.id && user.role !== 'admin') {
+        const err = new Error('Permission denied.');
+        err.status = 403;
+        throw err;
+      }
+
+      // Update ONLY title, subject, questions, and updatedAt; preserve all metadata, password hash, and unlocks
+      reviewer.title = validated.title;
+      reviewer.subject = validated.subject;
+      reviewer.questions = validated.questions;
+      reviewer.updatedAt = new Date().toISOString();
+
+      return formatReviewerSummary(draft, user, reviewer);
+    });
+
+    res.status(200).json({ reviewer: summary });
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) console.error('Update reviewer error:', err);
+    res.status(status).json({ error: err.message || 'Failed to update reviewer.' });
   }
 });
 

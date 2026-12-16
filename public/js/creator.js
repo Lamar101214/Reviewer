@@ -1,12 +1,81 @@
-import { api, escapeHtml } from './api.js';
+import { api, escapeHtml, showToast } from './api.js';
 import { state } from './state.js';
 import { refreshLibrary } from './library.js';
 
-export function initCreator(onSavedNavigate) {
+let navigateWorkspace = null;
+
+function setCreatorMode(mode) {
   const modeAiBtn = document.getElementById('mode-ai-btn');
   const modeManualBtn = document.getElementById('mode-manual-btn');
   const panelAi = document.getElementById('panel-ai-mode');
   const panelManual = document.getElementById('panel-manual-mode');
+
+  state.creatorMode = mode;
+  if (mode === 'manual') {
+    modeManualBtn.className = 'btn-primary btn-sm';
+    modeAiBtn.className = 'btn-secondary btn-sm';
+    panelManual.classList.remove('hidden');
+    panelAi.classList.add('hidden');
+    if (state.draftQuestions.length === 0) {
+      addBlankQuestion();
+    }
+    renderQuestionEditor();
+  } else {
+    modeAiBtn.className = 'btn-primary btn-sm';
+    modeManualBtn.className = 'btn-secondary btn-sm';
+    panelAi.classList.remove('hidden');
+    panelManual.classList.add('hidden');
+    updateSaveBar();
+  }
+}
+
+export async function openReviewerForEdit(id) {
+  try {
+    const data = await api(`/api/reviewers/${encodeURIComponent(id)}`);
+    const rev = data.reviewer;
+    if (!rev) {
+      throw new Error('Reviewer not found.');
+    }
+
+    // Clear transient creator inputs before populating edit data
+    state.uploadedImages = [];
+    renderThumbs();
+    document.getElementById('creator-alert').classList.add('hidden');
+    document.getElementById('bulk-json-box').classList.add('hidden');
+    document.getElementById('bulk-json-input').value = '';
+    document.getElementById('dist-password').value = '';
+    document.getElementById('chk-distribute').checked = false;
+    document.getElementById('dist-pass-wrapper').classList.add('hidden');
+
+    state.editingReviewerId = rev.id;
+    document.getElementById('rev-title').value = rev.title || '';
+    document.getElementById('rev-subject').value = rev.subject || '';
+
+    const rawQuestions = Array.isArray(rev.questions) ? rev.questions : [];
+    state.draftQuestions = rawQuestions.map((q, idx) => normalizeQuestion(q, idx));
+    renumberQuestions();
+
+    const editBanner = document.getElementById('edit-mode-banner');
+    const editLabel = document.getElementById('edit-mode-label');
+    if (editLabel) editLabel.textContent = `Editing Reviewer: ${rev.title}`;
+    if (editBanner) editBanner.classList.remove('hidden');
+
+    // Distribution settings are managed from Library Vault controls during edit
+    document.getElementById('admin-distribute-panel').classList.add('hidden');
+    document.getElementById('btn-save-reviewer').textContent = 'Update Reviewer';
+
+    setCreatorMode('manual');
+    if (navigateWorkspace) navigateWorkspace('creator');
+  } catch (err) {
+    showToast(err.message || 'Failed to load reviewer for editing.', 'error');
+  }
+}
+
+export function initCreator(onSavedNavigate) {
+  navigateWorkspace = onSavedNavigate;
+
+  const modeAiBtn = document.getElementById('mode-ai-btn');
+  const modeManualBtn = document.getElementById('mode-manual-btn');
   const chkDistribute = document.getElementById('chk-distribute');
   const distPassWrapper = document.getElementById('dist-pass-wrapper');
 
@@ -18,26 +87,16 @@ export function initCreator(onSavedNavigate) {
   }
 
   // Toggle AI vs Manual mode
-  modeAiBtn.addEventListener('click', () => {
-    state.creatorMode = 'ai';
-    modeAiBtn.className = 'btn-primary btn-sm';
-    modeManualBtn.className = 'btn-secondary btn-sm';
-    panelAi.classList.remove('hidden');
-    panelManual.classList.add('hidden');
-    updateSaveBar();
-  });
+  modeAiBtn.addEventListener('click', () => setCreatorMode('ai'));
+  modeManualBtn.addEventListener('click', () => setCreatorMode('manual'));
 
-  modeManualBtn.addEventListener('click', () => {
-    state.creatorMode = 'manual';
-    modeManualBtn.className = 'btn-primary btn-sm';
-    modeAiBtn.className = 'btn-secondary btn-sm';
-    panelManual.classList.remove('hidden');
-    panelAi.classList.add('hidden');
-    if (state.draftQuestions.length === 0) {
-      addBlankQuestion();
-    }
-    renderQuestionEditor();
-  });
+  const btnCancelEdit = document.getElementById('btn-cancel-edit');
+  if (btnCancelEdit) {
+    btnCancelEdit.addEventListener('click', () => {
+      resetCreatorForm();
+      if (navigateWorkspace) navigateWorkspace('library');
+    });
+  }
 
   chkDistribute.addEventListener('change', () => {
     distPassWrapper.classList.toggle('hidden', !chkDistribute.checked);
@@ -121,7 +180,23 @@ export function initCreator(onSavedNavigate) {
         throw new Error('No questions could be extracted from the image(s).');
       }
 
-      state.draftQuestions = extracted;
+      const hasOnlySingleBlankPlaceholder =
+        !state.editingReviewerId &&
+        state.draftQuestions.length === 1 &&
+        !String(state.draftQuestions[0].question || '').trim() &&
+        !String(state.draftQuestions[0].options?.A || '').trim() &&
+        !String(state.draftQuestions[0].options?.B || '').trim() &&
+        !String(state.draftQuestions[0].options?.C || '').trim() &&
+        !String(state.draftQuestions[0].options?.D || '').trim();
+
+      const shouldAppend = state.draftQuestions.length > 0 && !hasOnlySingleBlankPlaceholder;
+      if (shouldAppend) {
+        state.draftQuestions = [...state.draftQuestions, ...extracted];
+      } else {
+        state.draftQuestions = extracted;
+      }
+      renumberQuestions();
+
       if (!document.getElementById('rev-title').value.trim() && data.suggestedTitle) {
         document.getElementById('rev-title').value = data.suggestedTitle;
       }
@@ -129,13 +204,15 @@ export function initCreator(onSavedNavigate) {
         document.getElementById('rev-subject').value = data.suggestedSubject;
       }
 
+      showToast(
+        shouldAppend
+          ? `Appended ${extracted.length} extracted question${extracted.length === 1 ? '' : 's'} (${state.draftQuestions.length} total).`
+          : `Extracted ${extracted.length} verbatim question${extracted.length === 1 ? '' : 's'}!`,
+        'success'
+      );
+
       // Switch to editor view so user/admin can verify & tweak verbatim output before saving
-      state.creatorMode = 'manual';
-      modeManualBtn.className = 'btn-primary btn-sm';
-      modeAiBtn.className = 'btn-secondary btn-sm';
-      panelManual.classList.remove('hidden');
-      panelAi.classList.add('hidden');
-      renderQuestionEditor();
+      setCreatorMode('manual');
     } catch (err) {
       alertBox.textContent = err.message;
       alertBox.classList.remove('hidden');
@@ -165,8 +242,10 @@ export function initCreator(onSavedNavigate) {
         throw new Error('JSON must be a non-empty array of question objects.');
       }
       state.draftQuestions = parsed.map((q, i) => normalizeQuestion(q, i));
+      renumberQuestions();
       document.getElementById('bulk-json-box').classList.add('hidden');
       renderQuestionEditor();
+      showToast(`Loaded ${state.draftQuestions.length} question${state.draftQuestions.length === 1 ? '' : 's'} into builder.`, 'success');
     } catch (err) {
       alertBox.textContent = 'Invalid JSON format: ' + err.message;
       alertBox.classList.remove('hidden');
@@ -221,8 +300,9 @@ export function initCreator(onSavedNavigate) {
 
     const title = document.getElementById('rev-title').value.trim();
     const subject = document.getElementById('rev-subject').value.trim();
+    const isEditing = Boolean(state.editingReviewerId);
     const isAdmin = state.currentUser?.role === 'admin';
-    const isDistributed = isAdmin && chkDistribute.checked;
+    const isDistributed = !isEditing && isAdmin && chkDistribute.checked;
     const distributionPassword = document.getElementById('dist-password').value.trim();
 
     if (!title) {
@@ -256,33 +336,51 @@ export function initCreator(onSavedNavigate) {
     const saveBtn = document.getElementById('btn-save-reviewer');
     if (saveBtn.disabled) return;
     saveBtn.disabled = true;
-    saveBtn.textContent = 'Saving...';
+    saveBtn.textContent = isEditing ? 'Updating...' : 'Saving...';
 
     try {
-      await api('/api/reviewers', {
-        method: 'POST',
-        body: JSON.stringify({
-          title,
-          subject,
-          questions: state.draftQuestions,
-          isDistributed,
-          distributionPassword
-        })
-      });
+      if (isEditing) {
+        const editId = state.editingReviewerId;
+        await api(`/api/reviewers/${encodeURIComponent(editId)}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            title,
+            subject,
+            questions: state.draftQuestions
+          })
+        });
 
-      resetCreatorForm();
-      state.libraryTab = isDistributed ? 'distributed' : 'mine';
-      document.getElementById('filter-distributed').className = isDistributed ? 'btn-gold btn-sm' : 'btn-secondary btn-sm';
-      document.getElementById('filter-mine').className = !isDistributed ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+        resetCreatorForm();
+        await refreshLibrary();
+        showToast('Reviewer updated!', 'success');
+        if (onSavedNavigate) onSavedNavigate('library');
+      } else {
+        await api('/api/reviewers', {
+          method: 'POST',
+          body: JSON.stringify({
+            title,
+            subject,
+            questions: state.draftQuestions,
+            isDistributed,
+            distributionPassword
+          })
+        });
 
-      await refreshLibrary();
-      onSavedNavigate('library');
+        resetCreatorForm();
+        state.libraryTab = isDistributed ? 'distributed' : 'mine';
+        document.getElementById('filter-distributed').className = isDistributed ? 'btn-gold btn-sm' : 'btn-secondary btn-sm';
+        document.getElementById('filter-mine').className = !isDistributed ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+
+        await refreshLibrary();
+        showToast('Reviewer saved!', 'success');
+        if (onSavedNavigate) onSavedNavigate('library');
+      }
     } catch (err) {
       alertBox.textContent = err.message;
       alertBox.classList.remove('hidden');
     } finally {
       saveBtn.disabled = false;
-      saveBtn.textContent = 'Save Reviewer';
+      saveBtn.textContent = state.editingReviewerId ? 'Update Reviewer' : 'Save Reviewer';
     }
   });
 }
@@ -424,12 +522,23 @@ function updateSaveBar() {
 }
 
 function resetCreatorForm() {
+  state.editingReviewerId = null;
   document.getElementById('rev-title').value = '';
   document.getElementById('rev-subject').value = '';
   document.getElementById('dist-password').value = '';
   document.getElementById('chk-distribute').checked = false;
   document.getElementById('dist-pass-wrapper').classList.add('hidden');
   document.getElementById('creator-alert').classList.add('hidden');
+  document.getElementById('bulk-json-box').classList.add('hidden');
+  document.getElementById('bulk-json-input').value = '';
+
+  const editBanner = document.getElementById('edit-mode-banner');
+  if (editBanner) editBanner.classList.add('hidden');
+
+  const isAdmin = state.currentUser?.role === 'admin';
+  document.getElementById('admin-distribute-panel').classList.toggle('hidden', !isAdmin);
+  document.getElementById('btn-save-reviewer').textContent = 'Save Reviewer';
+
   state.uploadedImages = [];
   state.draftQuestions = [];
   renderThumbs();

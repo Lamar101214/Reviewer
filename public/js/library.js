@@ -1,6 +1,7 @@
-import { api, escapeHtml } from './api.js';
+import { api, escapeHtml, showToast } from './api.js';
 import { state } from './state.js';
 import { openQuizById } from './quiz.js';
+import { openReviewerForEdit } from './creator.js';
 
 let pendingUnlockId = null;
 let pendingAdminDistId = null;
@@ -51,6 +52,11 @@ export function renderLibrary() {
       ? `<button type="button" class="btn-primary btn-sm" data-action="start" data-id="${safeId}">Start Reviewer</button>`
       : `<button type="button" class="btn-gold btn-sm" data-action="unlock" data-id="${safeId}" data-title="${escapeHtml(rev.title)}">Enter Password 🔒</button>`;
 
+    const canEdit = isAdmin || rev.ownerId === state.currentUser?.id;
+    const editBtn = canEdit
+      ? `<button type="button" class="btn-secondary btn-sm" data-action="edit" data-id="${safeId}">Edit</button>`
+      : '';
+
     let adminControls = '';
     if (isAdmin) {
       adminControls += rev.isDistributed
@@ -76,6 +82,7 @@ export function renderLibrary() {
       </div>
       <div class="card-actions">
         ${primaryBtn}
+        ${editBtn}
         ${adminControls}
         ${deleteBtn}
       </div>
@@ -112,6 +119,8 @@ export function initLibrary() {
 
     if (action === 'start') {
       await openQuizById(id);
+    } else if (action === 'edit') {
+      await openReviewerForEdit(id);
     } else if (action === 'unlock') {
       pendingUnlockId = id;
       document.getElementById('unlock-modal-title').textContent = `Unlock: ${title}`;
@@ -128,21 +137,40 @@ export function initLibrary() {
       document.getElementById('admin-dist-pass-input').focus();
     } else if (action === 'revoke') {
       try {
-        await api(`/api/reviewers/${id}/distribute`, {
+        await api(`/api/reviewers/${encodeURIComponent(id)}/distribute`, {
           method: 'PATCH',
           body: JSON.stringify({ isDistributed: false })
         });
         await refreshLibrary();
+        showToast('Distribution revoked.', 'success');
       } catch (err) {
-        alert(err.message);
+        showToast(err.message, 'error');
       }
     } else if (action === 'delete') {
-      if (!confirm('Permanently delete this reviewer?')) return;
+      const targetRev =
+        state.distributedReviewers.find(r => r.id === id) ||
+        state.myReviewers.find(r => r.id === id);
+
+      if (targetRev?.isDistributed) {
+        const confirmation = prompt(
+          `WARNING: "${targetRev.title}" is an Admin Distributed Vault reviewer.\n\nDeleting it will permanently remove this exam reviewer for all users.\nType DELETE to confirm permanent deletion:`
+        );
+        if (confirmation !== 'DELETE') {
+          if (confirmation !== null) {
+            showToast('Deletion cancelled. Type DELETE exactly to remove a Distributed Vault item.', 'info');
+          }
+          return;
+        }
+      } else {
+        if (!confirm(`Permanently delete "${targetRev?.title || 'this reviewer'}"?`)) return;
+      }
+
       try {
-        await api(`/api/reviewers/${id}`, { method: 'DELETE' });
+        await api(`/api/reviewers/${encodeURIComponent(id)}`, { method: 'DELETE' });
         await refreshLibrary();
+        showToast('Reviewer deleted.', 'success');
       } catch (err) {
-        alert(err.message);
+        showToast(err.message, 'error');
       }
     }
   });
@@ -158,11 +186,12 @@ export function initLibrary() {
     errBox.classList.add('hidden');
     try {
       const password = document.getElementById('unlock-password-input').value;
-      await api(`/api/reviewers/${pendingUnlockId}/unlock`, {
+      await api(`/api/reviewers/${encodeURIComponent(pendingUnlockId)}/unlock`, {
         method: 'POST',
         body: JSON.stringify({ password })
       });
       document.getElementById('unlock-modal').classList.add('hidden');
+      showToast('Reviewer unlocked!', 'success');
       await refreshLibrary();
       await openQuizById(pendingUnlockId);
     } catch (err) {
@@ -182,12 +211,13 @@ export function initLibrary() {
     errBox.classList.add('hidden');
     try {
       const distributionPassword = document.getElementById('admin-dist-pass-input').value;
-      await api(`/api/reviewers/${pendingAdminDistId}/distribute`, {
+      await api(`/api/reviewers/${encodeURIComponent(pendingAdminDistId)}/distribute`, {
         method: 'PATCH',
         body: JSON.stringify({ isDistributed: true, distributionPassword, resetUnlocks: true })
       });
       document.getElementById('admin-dist-modal').classList.add('hidden');
       await refreshLibrary();
+      showToast('Distribution settings updated!', 'success');
     } catch (err) {
       errBox.textContent = err.message;
       errBox.classList.remove('hidden');

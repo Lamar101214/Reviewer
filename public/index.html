@@ -93,6 +93,7 @@
         <div class="nav-actions">
           <span id="role-badge" class="badge badge-user">USER</span>
           <span id="display-name-label" style="font-size:0.88rem; color:var(--text-steel);"></span>
+          <button type="button" id="btn-open-password" class="btn-secondary btn-sm">Password</button>
           <button type="button" id="btn-logout" class="btn-secondary btn-sm">Sign Out</button>
         </div>
       </div>
@@ -138,6 +139,11 @@
               <button type="button" id="mode-ai-btn" class="btn-primary btn-sm">Automatic AI (Image Paste)</button>
               <button type="button" id="mode-manual-btn" class="btn-secondary btn-sm">Manual Input Builder</button>
             </div>
+          </div>
+
+          <div id="edit-mode-banner" class="alert alert-gold hidden" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+            <span id="edit-mode-label">Editing Reviewer</span>
+            <button type="button" id="btn-cancel-edit" class="btn-secondary btn-sm">Cancel Edit</button>
           </div>
 
           <div id="creator-alert" class="alert alert-error hidden"></div>
@@ -227,12 +233,32 @@
       <!-- VIEW C: ADMIN ACCOUNT MODERATION -->
       <section id="view-admin" class="hidden">
         <div class="card">
-          <div>
-            <h2 style="font-size:1.22rem; color:var(--sovereign-gold);">Sovereign Account Moderation</h2>
-            <p style="font-size:0.86rem; color:var(--text-steel);">
-              Approve or suspend accounts, promote users to Admin, or remove unauthorized accounts.
-            </p>
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px;">
+            <div>
+              <h2 style="font-size:1.22rem; color:var(--sovereign-gold);">Sovereign Account Moderation</h2>
+              <p style="font-size:0.86rem; color:var(--text-steel);">
+                Approve or suspend accounts, promote users to Admin, or remove unauthorized accounts.
+              </p>
+            </div>
+            <button type="button" id="btn-admin-backup" class="btn-gold btn-sm">Backup All Reviewers (JSON)</button>
           </div>
+
+          <div id="admin-stats" class="stats-grid"></div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+            <div style="flex:1; min-width:220px;">
+              <input type="text" id="admin-user-search" placeholder="Search users by display name or username..." />
+            </div>
+            <div style="min-width:180px;">
+              <select id="admin-status-filter" aria-label="Filter users by status">
+                <option value="all">All Statuses</option>
+                <option value="approved">Approved</option>
+                <option value="pending">Pending</option>
+                <option value="suspended">Suspended</option>
+              </select>
+            </div>
+          </div>
+
           <div style="overflow-x:auto;">
             <table>
               <thead>
@@ -264,6 +290,8 @@
               <button type="button" id="btn-view-single" class="btn-primary btn-sm">Single View</button>
               <button type="button" id="btn-view-all" class="btn-secondary btn-sm">All Questions</button>
               <button type="button" id="btn-study-mode" class="btn-secondary btn-sm">Study Mode: OFF</button>
+              <button type="button" id="btn-shuffle-quiz" class="btn-secondary btn-sm">Shuffle: OFF</button>
+              <button type="button" id="btn-export-json" class="btn-secondary btn-sm">Export .json</button>
               <button type="button" id="btn-export-offline" class="btn-gold btn-sm">Export Offline .html</button>
               <button type="button" id="btn-restart-quiz" class="btn-danger btn-sm">Reset</button>
             </div>
@@ -276,7 +304,10 @@
           </div>
 
           <div id="quiz-pills" class="nav-pills"></div>
+          <div id="quiz-shortcuts-hint" style="font-size:0.78rem; color:var(--text-steel); margin-top:8px;">Shortcuts: A–D or 1–4 to answer • ← / → to navigate</div>
         </div>
+
+        <div id="quiz-summary" class="card hidden" style="margin-bottom:16px;"></div>
 
         <div id="quiz-body"></div>
 
@@ -331,6 +362,38 @@
       </form>
     </div>
   </div>
+
+  <!-- ==================== 5. CHANGE PASSWORD MODAL ==================== -->
+  <div id="password-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-user" style="margin-bottom:10px;">Account Security</span>
+      <h3 style="font-size:1.15rem; margin-bottom:6px;">Change Password</h3>
+      <p style="font-size:0.85rem; color:var(--text-steel); margin-bottom:14px;">
+        Update your account password. Use at least 6 characters.
+      </p>
+      <div id="password-error" class="alert alert-error hidden"></div>
+      <form id="password-form">
+        <div class="form-group">
+          <label for="cur-password">Current Password</label>
+          <input type="password" id="cur-password" autocomplete="current-password" required />
+        </div>
+        <div class="form-group">
+          <label for="new-password">New Password (min 6 chars)</label>
+          <input type="password" id="new-password" autocomplete="new-password" minlength="6" maxlength="72" required />
+        </div>
+        <div class="form-group">
+          <label for="confirm-new-password">Confirm New Password</label>
+          <input type="password" id="confirm-new-password" autocomplete="new-password" minlength="6" maxlength="72" required />
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" id="btn-cancel-password" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" id="btn-submit-password" class="btn-primary btn-sm">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script type="module" src="/js/main.js"></script>
 </body>

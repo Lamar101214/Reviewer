@@ -52,6 +52,18 @@ app.use(
 // Standard JSON body limit for all other routes
 app.use(express.json({ limit: '2mb' }));
 
+// Public Health Check endpoint (no auth required; never exposes secrets, URLs, or passwords)
+app.get('/api/health', (req, res) => {
+  const usesSupabase = Boolean(
+    /^https?:\/\//i.test(config.SUPABASE_URL || '') && config.SUPABASE_SERVICE_ROLE_KEY
+  );
+  res.status(200).json({
+    ok: true,
+    storage: usesSupabase ? 'supabase' : 'local',
+    uptimeSeconds: Math.floor(process.uptime())
+  });
+});
+
 // Modular API Routes
 app.use('/api', require('./routes/auth.routes'));
 app.use('/api/reviewers', require('./routes/reviewers.routes'));

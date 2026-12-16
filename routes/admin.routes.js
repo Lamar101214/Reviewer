@@ -118,4 +118,41 @@ router.delete('/users/:id', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
+// GET /api/admin/backup — Export sanitized Admin Vault & reviewers backup JSON (never leaks password hashes)
+router.get('/backup', requireAuth, requireAdmin, (req, res) => {
+  const db = loadDB();
+  const users = Array.isArray(db.users) ? db.users : [];
+  const rawReviewers = Array.isArray(db.reviewers) ? db.reviewers : [];
+
+  const reviewers = rawReviewers.map(r => {
+    const questions = Array.isArray(r.questions) ? r.questions : [];
+    return {
+      id: r.id,
+      title: r.title,
+      subject: r.subject,
+      ownerId: r.ownerId,
+      ownerUsername: r.ownerUsername,
+      isDistributed: Boolean(r.isDistributed),
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+      questions
+    };
+  });
+
+  const distributedCount = reviewers.filter(r => r.isDistributed).length;
+  const totalQuestions = reviewers.reduce((sum, r) => sum + r.questions.length, 0);
+
+  res.status(200).json({
+    exportedAt: new Date().toISOString(),
+    version: 1,
+    stats: {
+      userCount: users.length,
+      reviewerCount: reviewers.length,
+      distributedCount,
+      totalQuestions
+    },
+    reviewers
+  });
+});
+
 module.exports = router;

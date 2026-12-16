@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, showToast } from './api.js';
 import { state } from './state.js';
 
 export function initAuth(onAuthenticated) {
@@ -62,6 +62,89 @@ export function initAuth(onAuthenticated) {
       errBox.classList.remove('hidden');
     }
   });
+
+  // Change Password Modal Flow
+  const btnOpenPassword = document.getElementById('btn-open-password');
+  const passwordModal = document.getElementById('password-modal');
+  const passwordError = document.getElementById('password-error');
+  const passwordForm = document.getElementById('password-form');
+  const curPasswordInput = document.getElementById('cur-password');
+  const newPasswordInput = document.getElementById('new-password');
+  const confirmNewPasswordInput = document.getElementById('confirm-new-password');
+  const btnCancelPassword = document.getElementById('btn-cancel-password');
+  const btnSubmitPassword = document.getElementById('btn-submit-password');
+
+  if (btnOpenPassword && passwordModal && passwordForm) {
+    btnOpenPassword.addEventListener('click', () => {
+      curPasswordInput.value = '';
+      newPasswordInput.value = '';
+      confirmNewPasswordInput.value = '';
+      passwordError.classList.add('hidden');
+      passwordModal.classList.remove('hidden');
+      curPasswordInput.focus();
+    });
+
+    btnCancelPassword.addEventListener('click', () => {
+      passwordModal.classList.add('hidden');
+    });
+
+    passwordForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      passwordError.classList.add('hidden');
+
+      const currentPassword = curPasswordInput.value;
+      const newPassword = newPasswordInput.value;
+      const confirmNewPassword = confirmNewPasswordInput.value;
+
+      if (!currentPassword) {
+        passwordError.textContent = 'Please enter your current password.';
+        passwordError.classList.remove('hidden');
+        return;
+      }
+      if (newPassword.length < 6) {
+        passwordError.textContent = 'New password must be at least 6 characters.';
+        passwordError.classList.remove('hidden');
+        return;
+      }
+      if (newPassword.length > 72) {
+        passwordError.textContent = 'New password must be 72 characters or fewer.';
+        passwordError.classList.remove('hidden');
+        return;
+      }
+      if (newPassword !== confirmNewPassword) {
+        passwordError.textContent = 'New password and confirmation do not match.';
+        passwordError.classList.remove('hidden');
+        return;
+      }
+      if (newPassword === currentPassword) {
+        passwordError.textContent = 'New password must be different from your current password.';
+        passwordError.classList.remove('hidden');
+        return;
+      }
+
+      if (btnSubmitPassword.disabled) return;
+      btnSubmitPassword.disabled = true;
+      btnSubmitPassword.textContent = 'Updating...';
+
+      try {
+        await api('/api/auth/change-password', {
+          method: 'POST',
+          body: JSON.stringify({ currentPassword, newPassword })
+        });
+        curPasswordInput.value = '';
+        newPasswordInput.value = '';
+        confirmNewPasswordInput.value = '';
+        passwordModal.classList.add('hidden');
+        showToast('Password updated successfully!', 'success');
+      } catch (err) {
+        passwordError.textContent = err.message;
+        passwordError.classList.remove('hidden');
+      } finally {
+        btnSubmitPassword.disabled = false;
+        btnSubmitPassword.textContent = 'Update Password';
+      }
+    });
+  }
 
   document.getElementById('btn-logout').addEventListener('click', async () => {
     try {

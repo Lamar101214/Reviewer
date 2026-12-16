@@ -6,18 +6,30 @@ A modular, dark-mode full-stack exam & reviewer platform styled after **Marvel's
 
 ## Features & Architecture
 
-1. **Dark-Mode Landing Page (`Syntax Error sa 3B`):**
+1. **Dark-Mode Landing Page & Toast UX (`Syntax Error sa 3B`):**
    - Doctor Doom tactical theme (`#0B0E0D` Latverian Obsidian, `#1B6B4A` Doom Cloak Emerald, `#C9A227` Sovereign Gold).
-2. **Role-Based Access Control (RBAC):**
-   - **Admin (`admin`):** Moderates registered accounts (approve, suspend, promote/demote, delete), creates reviewers manually or via AI, and distributes reviewers to users protected by an individual **reviewer-specific password**.
-   - **User (`user`):** Creates personal private reviewers (manually or via AI) and accesses Admin-distributed reviewers **only** after entering the exact password set by the Admin for that reviewer.
-3. **Dual Reviewer Creation:**
-   - **Automatic AI Image Extractor:** Paste (`Ctrl+V` / `Cmd+V`) or upload up to 20 exam page images to extract 100% verbatim questions, choices (`A`–`D`), and marked answers using **Groq**, **Google Gemini**, **OpenRouter**, or **OpenAI**.
-   - **Manual Input Builder:** Build reviewers from scratch or bulk-paste JSON arrays.
+   - Non-blocking toast notifications (`success`, `error`, `warning`, `info`), `Escape`/backdrop modal dismissal, and automatic session-expiry recovery.
+2. **Role-Based Access Control (RBAC) & Account Security:**
+   - **Admin (`admin`):** Moderates registered accounts with summary stats, live search, and status filters (approve, suspend, promote/demote, delete — deleting a user preserves all owned reviewers & Q&As by reassigning them to Admin), creates/edits reviewers, distributes reviewers with per-reviewer passwords, and exports sanitized **Admin Vault JSON Backups** (`GET /api/admin/backup`). Distributed Vault deletion requires typing `DELETE` to prevent accidental loss.
+   - **User (`user`):** Creates and edits personal private reviewers (manually or via AI) and accesses Admin-distributed reviewers **only** after entering the exact password set by the Admin for that reviewer.
+   - **Change Password:** Authenticated users and admins can update their password anytime via the navbar **Password** modal (`POST /api/auth/change-password`), with current-password verification and automatic session regeneration.
+3. **Dual Reviewer Forge (Create & Edit Existing Reviewers):**
+   - **Automatic AI Image Extractor:** Paste (`Ctrl+V` / `Cmd+V`) or upload up to 20 exam page images to extract 100% verbatim questions, choices (`A`–`D`), and marked answers using **Groq**, **Google Gemini**, **OpenRouter**, or **OpenAI**. Extracting additional pages appends sequentially to an existing draft instead of overwriting it.
+   - **Manual Input Builder & In-Place Editing:** Build reviewers from scratch, bulk-paste JSON arrays, or click **Edit** on any owned (or Admin) reviewer (`PUT /api/reviewers/:id`) to update its title, subject, and questions while preserving distribution settings, access passwords, and existing user unlocks.
+4. **Interactive Quiz Player & Exports:**
+   - **Single View & All Questions Modes** plus **Study Mode** to preview answer keys.
+   - **Shuffle Mode:** Randomizes both question order and choice order (Fisher-Yates) while keeping answer grading accurate.
+   - **Completion Summary & Retry Missed Drill:** Displays final score, percentage, mastery badge, a scrollable missed-questions review, **Retry Missed Only** practice drills (without overwriting full-quiz best scores), and **Restart Full Quiz**.
+   - **Keyboard Shortcuts (Single View):** Press `A`–`D` or `1`–`4` to answer and `←` / `→` to navigate questions.
+   - **Verbatim Exports:** Export any unlocked reviewer as **Bulk-Paste-compatible `.json`** or a **standalone offline `.html`** quiz complete with Study Mode, Shuffle, and Reset.
+5. **Health Check Endpoint:**
+   - Public `GET /api/health` returns HTTP `200` with `{ ok: true, storage: "local" | "supabase", uptimeSeconds }` (no secrets or URLs exposed) for uptime monitors and Render health checks.
 
 ---
 
 ## Running Locally
+
+> **Requirements:** Node.js `>=18.0.0`.
 
 1. Clone this repository and install dependencies from the project root:
    ```bash
@@ -39,6 +51,18 @@ A modular, dark-mode full-stack exam & reviewer platform styled after **Marvel's
 4. Open `http://localhost:3000`.
    - **Default Seeded Admin (development fallback):** `admin` / `DoomAdmin2026!` (override via `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env`).
    - **Pre-loaded Sample Distributed Reviewer:** `IT1814 1st Term, SY 2025-2026 Final Examination` (Unlock Password: `DOOM3B`).
+
+### Running Tests
+
+Run the zero-dependency automated test suite (built on Node's native `node:test` runner):
+
+```bash
+npm test
+```
+
+> On Windows PowerShell where script execution policy restricts `npm.ps1`, run `npm.cmd test`.
+
+The suite runs against an isolated ephemeral port in local storage mode, backs up and restores any existing `data/db.json` automatically, and verifies health checks, security headers, auth & password changes, RBAC, editing existing reviewers, Admin Vault backups, score validation, `updateDB` rollback safety, and frontend static/XSS checks.
 
 ---
 

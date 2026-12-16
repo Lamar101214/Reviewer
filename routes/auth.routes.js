@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { loadDB, updateDB } = require('../storage/db');
 const config = require('../config/env');
+const { requireAuth } = require('../middleware/auth');
 const { createRateLimiter } = require('../middleware/rateLimit');
 
 const router = express.Router();
@@ -17,6 +18,25 @@ const registerLimiter = createRateLimiter({
   max: 10,
   message: 'Too many registration attempts. Please try again later.'
 });
+
+const changePasswordLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many password change attempts. Please try again later.',
+  keyGenerator: (req) =>
+    req.currentUser
+      ? `user:${req.currentUser.id}`
+      : `ip:${req.ip || (req.socket && req.socket.remoteAddress) || 'unknown'}`
+});
+
+function isValidPassword(password) {
+  return (
+    typeof password === 'string' &&
+    password.length >= 6 &&
+    password.length <= 72 &&
+    Buffer.byteLength(password, 'utf8') <= 72
+  );
+}
 
 function hasAnyServerAiKey() {
   return Boolean(
@@ -88,11 +108,7 @@ router.post('/auth/register', registerLimiter, async (req, res) => {
     if (!cleanDisplay || cleanDisplay.length < 2 || cleanDisplay.length > 80) {
       return res.status(400).json({ error: 'Display name must be 2–80 characters.' });
     }
-    if (
-      rawPassword.length < 6 ||
-      rawPassword.length > 72 ||
-      Buffer.byteLength(rawPassword, 'utf8') > 72
-    ) {
+    if (!isValidPassword(rawPassword)) {
       return res.status(400).json({ error: 'Password must be between 6 and 72 characters.' });
     }
 
@@ -180,6 +196,64 @@ router.post('/auth/login', loginLimiter, async (req, res) => {
   } catch (err) {
     console.error('Login error:', err);
     res.status(500).json({ error: 'Authentication failed. Please try again.' });
+  }
+});
+
+router.post('/auth/change-password', requireAuth, changePasswordLimiter, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+      return res.status(400).json({ error: 'Current password and new password are required.' });
+    }
+
+    const user = req.currentUser;
+    const checkedHash = user.passwordHash;
+    const currentValid =
+      Boolean(checkedHash) && (await bcrypt.compare(currentPassword, checkedHash));
+
+    if (!currentValid) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+
+    if (!isValidPassword(newPassword)) {
+      return res.status(400).json({ error: 'Password must be between 6 and 72 characters.' });
+    }
+
+    if (newPassword === currentPassword) {
+      return res.status(400).json({
+        error: 'New password must be different from your current password.'
+      });
+    }
+
+    const newPasswordHash = await bcrypt.hash(newPassword, 10);
+
+    await updateDB((draft) => {
+      const target = draft.users.find(u => u.id === user.id);
+      if (!target) {
+        const err = new Error('User account not found.');
+        err.status = 404;
+        throw err;
+      }
+      if (target.status && target.status !== 'approved') {
+        const err = new Error('Account access is restricted. Contact the Administrator.');
+        err.status = 403;
+        throw err;
+      }
+      if (target.passwordHash !== checkedHash) {
+        const err = new Error('Password was recently updated. Please try again.');
+        err.status = 409;
+        throw err;
+      }
+
+      target.passwordHash = newPasswordHash;
+    });
+
+    await regenerateSession(req, user.id);
+    return res.status(200).json({ ok: true, message: 'Password updated successfully.' });
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) console.error('Change password error:', err);
+    return res.status(status).json({ error: err.message || 'Failed to update password.' });
   }
 });
 

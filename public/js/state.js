@@ -7,9 +7,14 @@ export const state = {
   creatorMode: 'ai', // 'ai' | 'manual'
   uploadedImages: [],
   draftQuestions: [],
+  editingReviewerId: null,
   activeQuiz: null,
   userAnswers: {},
   quizViewMode: 'single', // 'single' | 'all'
   studyMode: false,
-  currentQIndex: 0
+  currentQIndex: 0,
+  shuffleQuestions: false,
+  shuffleOptions: false,
+  quizItems: [],
+  retryMissedOnly: false
 };

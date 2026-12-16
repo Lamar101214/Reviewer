@@ -563,3 +563,121 @@ th {
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
+
+/* ==================== ADMIN SUMMARY STATS ==================== */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.stat-card {
+  background: var(--bg-obsidian);
+  border: 1px solid var(--border-titanium);
+  border-top: 2px solid var(--doom-emerald);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stat-value {
+  font-size: 1.48rem;
+  font-weight: 800;
+  color: var(--text-silver);
+  line-height: 1.15;
+}
+.stat-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-steel);
+}
+
+/* ==================== QUIZ COMPLETION SUMMARY ==================== */
+#quiz-summary:has(> .card) {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-bottom: 0 !important;
+}
+.quiz-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 10px 0;
+}
+.missed-item {
+  background: var(--bg-obsidian);
+  border: 1px solid rgba(217, 56, 58, 0.35);
+  border-left: 3px solid var(--crimson-alert);
+  border-radius: 9px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  font-size: 0.88rem;
+  white-space: pre-wrap;
+}
+
+/* ==================== TOAST NOTIFICATIONS ==================== */
+.toast-container {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 380px;
+  width: calc(100% - 32px);
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  cursor: pointer;
+  background: var(--surface-elevated);
+  color: var(--text-silver);
+  border: 1px solid var(--border-titanium);
+  border-left: 4px solid var(--doom-emerald);
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.65);
+  animation: toastSlideIn 0.2s ease-out;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  word-break: break-word;
+}
+.toast.toast-leaving {
+  opacity: 0;
+  transform: translateX(16px);
+}
+.toast-success {
+  border-color: rgba(46, 204, 113, 0.35);
+  border-left-color: var(--doom-glow);
+  color: #a7f3d0;
+}
+.toast-error {
+  border-color: rgba(217, 56, 58, 0.45);
+  border-left-color: var(--crimson-alert);
+  color: #fecaca;
+}
+.toast-warning {
+  border-color: rgba(201, 162, 39, 0.45);
+  border-left-color: var(--sovereign-gold);
+  color: #fde68a;
+}
+.toast-info {
+  border-color: rgba(46, 204, 113, 0.25);
+  border-left-color: var(--doom-emerald);
+  color: var(--text-silver);
+}
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
