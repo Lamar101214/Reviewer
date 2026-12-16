@@ -16,8 +16,9 @@ export async function openQuizById(id) {
     document.getElementById('view-quiz').classList.remove('hidden');
 
     document.getElementById('quiz-title').textContent = state.activeQuiz.title;
+    const questionCount = (state.activeQuiz.questions || []).length;
     document.getElementById('quiz-meta').textContent =
-      `${state.activeQuiz.subject || 'General'} • ${state.activeQuiz.questions.length} Verbatim Questions`;
+      `${state.activeQuiz.subject || 'General'} • ${questionCount} Verbatim Questions`;
     document.getElementById('btn-study-mode').textContent = 'Study Mode: OFF';
     document.getElementById('btn-view-single').className = 'btn-primary btn-sm';
     document.getElementById('btn-view-all').className = 'btn-secondary btn-sm';
@@ -30,10 +31,10 @@ export async function openQuizById(id) {
 
 export function renderQuiz() {
   if (!state.activeQuiz) return;
-  const questions = state.activeQuiz.questions;
+  const questions = state.activeQuiz.questions || [];
   const total = questions.length;
   const answeredCount = Object.keys(state.userAnswers).length;
-  const correctCount = questions.filter(q => state.userAnswers[q.number] === q.answer).length;
+  const correctCount = questions.filter((q, idx) => state.userAnswers[idx] === q.answer).length;
 
   document.getElementById('quiz-score-text').textContent = `Score: ${correctCount} / ${total}`;
   document.getElementById('quiz-answered-text').textContent =
@@ -48,11 +49,11 @@ export function renderQuiz() {
     p.type = 'button';
     p.className = 'pill';
     if (state.quizViewMode === 'single' && idx === state.currentQIndex) p.classList.add('active');
-    const picked = state.userAnswers[q.number];
+    const picked = state.userAnswers[idx];
     if (picked) {
       p.classList.add(picked === q.answer ? 'correct' : 'wrong');
     }
-    p.textContent = q.number;
+    p.textContent = q.number ?? (idx + 1);
     p.addEventListener('click', () => {
       state.quizViewMode = 'single';
       state.currentQIndex = idx;
@@ -67,21 +68,37 @@ export function renderQuiz() {
   const bodyEl = document.getElementById('quiz-body');
   bodyEl.innerHTML = '';
 
+  if (total === 0) {
+    document.getElementById('quiz-nav-footer').classList.add('hidden');
+    const emptyCard = document.createElement('div');
+    emptyCard.className = 'card';
+    emptyCard.style.textAlign = 'center';
+    emptyCard.style.padding = '32px';
+    emptyCard.innerHTML = '<p style="color:var(--text-steel);">This reviewer has no questions.</p>';
+    bodyEl.appendChild(emptyCard);
+    return;
+  }
+
+  if (state.currentQIndex >= total) state.currentQIndex = total - 1;
+  if (state.currentQIndex < 0) state.currentQIndex = 0;
+
   const isSingle = state.quizViewMode === 'single';
   document.getElementById('quiz-nav-footer').classList.toggle('hidden', !isSingle);
   document.getElementById('btn-prev-q').disabled = state.currentQIndex === 0;
   document.getElementById('btn-next-q').disabled = state.currentQIndex >= total - 1;
 
-  const listToShow = isSingle ? [questions[state.currentQIndex]] : questions;
+  const listToShow = isSingle
+    ? [{ q: questions[state.currentQIndex], idx: state.currentQIndex }]
+    : questions.map((q, idx) => ({ q, idx }));
 
-  listToShow.forEach(q => {
-    const picked = state.userAnswers[q.number];
+  listToShow.forEach(({ q, idx }) => {
+    const picked = state.userAnswers[idx];
     const card = document.createElement('div');
     card.className = 'q-card';
 
     const titleDiv = document.createElement('div');
     titleDiv.className = 'q-text';
-    titleDiv.textContent = `${q.number}. ${q.question}`;
+    titleDiv.textContent = `${q.number ?? (idx + 1)}. ${q.question}`;
     card.appendChild(titleDiv);
 
     ['A', 'B', 'C', 'D'].forEach(letter => {
@@ -97,8 +114,8 @@ export function renderQuiz() {
         btn.classList.add('opt-correct');
       }
 
-      btn.innerHTML = `<span class="opt-letter">${letter}.</span><span>${escapeHtml(q.options[letter])}</span>`;
-      btn.addEventListener('click', () => handleAnswer(q.number, letter));
+      btn.innerHTML = `<span class="opt-letter">${letter}.</span><span>${escapeHtml(q.options?.[letter])}</span>`;
+      btn.addEventListener('click', () => handleAnswer(idx, letter));
       card.appendChild(btn);
     });
 
@@ -106,23 +123,28 @@ export function renderQuiz() {
   });
 }
 
-function handleAnswer(qNum, letter) {
-  if (state.userAnswers[qNum]) return;
-  state.userAnswers[qNum] = letter;
+function handleAnswer(qIdx, letter) {
+  if (state.userAnswers[qIdx]) return;
+  state.userAnswers[qIdx] = letter;
   renderQuiz();
 
-  if (Object.keys(state.userAnswers).length === state.activeQuiz.questions.length) {
-    const score = state.activeQuiz.questions.filter(q => state.userAnswers[q.number] === q.answer).length;
+  const questions = state.activeQuiz?.questions || [];
+  if (questions.length > 0 && Object.keys(state.userAnswers).length === questions.length) {
+    const score = questions.filter((q, idx) => state.userAnswers[idx] === q.answer).length;
     api(`/api/reviewers/${state.activeQuiz.id}/score`, {
       method: 'POST',
-      body: JSON.stringify({ score, total: state.activeQuiz.questions.length })
+      body: JSON.stringify({ score, total: questions.length })
     }).catch(() => {});
   }
 }
 
 export function initQuiz(onBackToLibrary) {
   document.getElementById('btn-exit-quiz').addEventListener('click', async () => {
-    await refreshLibrary();
+    try {
+      await refreshLibrary();
+    } catch (err) {
+      console.error('Failed to refresh library on quiz exit:', err);
+    }
     onBackToLibrary('library');
   });
 
@@ -169,7 +191,11 @@ export function initQuiz(onBackToLibrary) {
   // Standalone Offline HTML Export (Safe closing script tag concatenation)
   document.getElementById('btn-export-offline').addEventListener('click', () => {
     if (!state.activeQuiz) return;
-    const qJson = JSON.stringify(state.activeQuiz.questions).replace(/</g, '\u003c');
+    const qJson = JSON.stringify(state.activeQuiz.questions || [])
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
     const html = [
       '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">',
       `<title>${escapeHtml(state.activeQuiz.title)} — Syntax Error sa 3B</title>`,
@@ -179,7 +205,7 @@ export function initQuiz(onBackToLibrary) {
       'button.ok{background:rgba(46,204,113,.16);border-color:#2ECC71;color:#a7f3d0}',
       'button.no{background:rgba(217,56,58,.18);border-color:#D9383A;color:#fecaca}</style></head><body>',
       `<h1 style="color:#2ECC71">${escapeHtml(state.activeQuiz.title)}</h1>`,
-      `<p style="color:#94A39D">${escapeHtml(state.activeQuiz.subject || '')} • <span id="sc">Score: 0 / ${state.activeQuiz.questions.length}</span></p>`,
+      `<p style="color:#94A39D">${escapeHtml(state.activeQuiz.subject || '')} • <span id="sc">Score: 0 / ${(state.activeQuiz.questions || []).length}</span></p>`,
       '<div id="app"></div><script>',
       `const QS=${qJson};let sc=0;const app=document.getElementById('app');`,
       `QS.forEach(q=>{const c=document.createElement('div');c.className='card';`,
@@ -196,5 +222,6 @@ export function initQuiz(onBackToLibrary) {
     a.href = URL.createObjectURL(blob);
     a.download = (state.activeQuiz.title.replace(/[^a-z0-9]+/gi, '_').toLowerCase() || 'reviewer') + '.html';
     a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 }

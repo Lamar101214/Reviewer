@@ -1,10 +1,26 @@
 require('dotenv').config();
 
+const DEFAULT_SESSION_SECRET = 'syntax-error-sa-3b-secret-2026';
+const DEFAULT_ADMIN_PASSWORD = 'DoomAdmin2026!';
+
+const NODE_ENV = (process.env.NODE_ENV || 'development').trim().toLowerCase();
+const SESSION_SECRET =
+  process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim()
+    ? process.env.SESSION_SECRET
+    : DEFAULT_SESSION_SECRET;
+const ADMIN_PASSWORD =
+  process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim()
+    ? process.env.ADMIN_PASSWORD
+    : DEFAULT_ADMIN_PASSWORD;
+
 module.exports = {
   PORT: process.env.PORT || 3000,
-  SESSION_SECRET: process.env.SESSION_SECRET || 'syntax-error-sa-3b-secret-2026',
+  NODE_ENV,
+  SESSION_SECRET,
   ADMIN_USERNAME: (process.env.ADMIN_USERNAME || 'admin').trim().toLowerCase(),
-  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'DoomAdmin2026!',
+  ADMIN_PASSWORD,
+  IS_DEFAULT_SESSION_SECRET: SESSION_SECRET === DEFAULT_SESSION_SECRET,
+  IS_DEFAULT_ADMIN_PASSWORD: ADMIN_PASSWORD === DEFAULT_ADMIN_PASSWORD,
 
   // Modular AI Configuration
   AI_PROVIDER: (process.env.AI_PROVIDER || 'auto').trim().toLowerCase(),

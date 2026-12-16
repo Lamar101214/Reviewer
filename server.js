@@ -3,14 +3,22 @@ const session = require('express-session');
 const path = require('path');
 const config = require('./config/env');
 const { initDB } = require('./storage/db');
+const { createRateLimiter } = require('./middleware/rateLimit');
 
 const app = express();
 
 // Required for secure session cookies behind Render's HTTPS reverse proxy
 app.set('trust proxy', 1);
 
-// Core Middleware
-app.use(express.json({ limit: '35mb' }));
+// Security Response Headers
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+// Session Middleware
 app.use(session({
   name: 'syntax_error_3b_sid',
   secret: config.SESSION_SECRET,
@@ -19,16 +27,40 @@ app.use(session({
   cookie: {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: config.NODE_ENV === 'production',
     maxAge: 1000 * 60 * 60 * 24 * 7 // 7 days
   }
 }));
+
+// Route-specific body limit (35mb) and rate limiter ONLY for /api/extract
+const extractLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: 'Too many AI extraction requests. Please try again in a few minutes.',
+  keyGenerator: (req) =>
+    req.session && req.session.userId
+      ? `user:${req.session.userId}`
+      : `ip:${req.ip || (req.socket && req.socket.remoteAddress) || 'unknown'}`
+});
+app.use(
+  '/api/extract',
+  extractLimiter,
+  express.json({ limit: '35mb' }),
+  require('./routes/extract.routes')
+);
+
+// Standard JSON body limit for all other routes
+app.use(express.json({ limit: '2mb' }));
 
 // Modular API Routes
 app.use('/api', require('./routes/auth.routes'));
 app.use('/api/reviewers', require('./routes/reviewers.routes'));
 app.use('/api/admin', require('./routes/admin.routes'));
-app.use('/api/extract', require('./routes/extract.routes'));
+
+// Return JSON 404 for unknown API endpoints before static/SPA fallback
+app.all('/api/*', (req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
 
 // Static Frontend (ES Modules & Doctor Doom CSS)
 app.use(express.static(path.join(__dirname, 'public')));
@@ -36,16 +68,45 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+// Consistent JSON error responses for body-parser / API errors
+app.use((err, req, res, next) => {
+  if (!err) return next();
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request payload is too large.' });
+  }
+  if (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400)) {
+    return res.status(400).json({ error: 'Invalid JSON request body.' });
+  }
+  if (req.path && req.path.startsWith('/api')) {
+    console.error('Unhandled API error:', err);
+    return res.status(err.status || 500).json({ error: err.message || 'Internal server error.' });
+  }
+  return next(err);
+});
+
 async function startServer() {
   try {
     await initDB();
     app.listen(config.PORT, () => {
       console.log('===========================================================');
-      console.log(`  SYNTAX ERROR SA 3B — Sovereign RBAC Reviewer Hub`);
+      console.log('  SYNTAX ERROR SA 3B — Sovereign RBAC Reviewer Hub');
       console.log(`  Running at    : http://localhost:${config.PORT}`);
-      console.log(`  Admin Login   : ${config.ADMIN_USERNAME} / ${config.ADMIN_PASSWORD}`);
-      console.log(`  Sample Vault  : IT1814 Final Exam (Unlock Key: DOOM3B)`);
+      console.log(`  Admin Account : ${config.ADMIN_USERNAME} (password hidden)`);
+      console.log('  Sample Vault  : IT1814 Final Exam (Unlock Key: DOOM3B)');
       console.log('===========================================================');
+
+      if (config.NODE_ENV === 'production') {
+        if (config.IS_DEFAULT_SESSION_SECRET) {
+          console.warn(
+            '[SECURITY WARNING] Running in production with the default SESSION_SECRET. Set a strong, unique SESSION_SECRET environment variable!'
+          );
+        }
+        if (config.IS_DEFAULT_ADMIN_PASSWORD) {
+          console.warn(
+            '[SECURITY WARNING] Running in production with the default ADMIN_PASSWORD. Set a strong ADMIN_PASSWORD environment variable!'
+          );
+        }
+      }
     });
   } catch (err) {
     console.error('Failed to initialize database and start server:', err);

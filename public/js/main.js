@@ -38,8 +38,13 @@ async function enterWorkspace() {
   document.getElementById('admin-distribute-panel').classList.toggle('hidden', !isAdmin);
   document.getElementById('client-key-wrapper').classList.toggle('hidden', state.hasServerGeminiKey);
 
-  const savedKey = localStorage.getItem('syntax3b_gemini_key') || '';
-  document.getElementById('gemini-api-key').value = savedKey;
+  const keyInput = document.getElementById('gemini-api-key');
+  if (state.hasServerGeminiKey) {
+    keyInput.value = '';
+  } else {
+    const savedKey = localStorage.getItem('syntax3b_gemini_key') || '';
+    keyInput.value = savedKey;
+  }
 
   await refreshLibrary();
   if (isAdmin) await loadAdminUsers();

@@ -18,6 +18,10 @@ function requireAuth(req, res, next) {
     req.session.userId = null;
     return res.status(403).json({ error: 'Your account is awaiting Administrator approval.' });
   }
+  if (user.status && user.status !== 'approved') {
+    req.session.userId = null;
+    return res.status(403).json({ error: 'Account access is restricted. Contact the Administrator.' });
+  }
   req.currentUser = user;
   next();
 }

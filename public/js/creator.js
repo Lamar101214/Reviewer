@@ -10,11 +10,11 @@ export function initCreator(onSavedNavigate) {
   const chkDistribute = document.getElementById('chk-distribute');
   const distPassWrapper = document.getElementById('dist-pass-wrapper');
 
-  // Pre-fill saved local key if user previously entered one
+  // Pre-fill saved local key only when server key is not configured
   const keyInput = document.getElementById('gemini-api-key');
   const savedLocalKey = localStorage.getItem('syntax3b_gemini_key');
-  if (keyInput && savedLocalKey) {
-    keyInput.value = savedLocalKey;
+  if (keyInput) {
+    keyInput.value = (!state.hasServerGeminiKey && savedLocalKey) ? savedLocalKey : '';
   }
 
   // Toggle AI vs Manual mode
@@ -93,8 +93,12 @@ export function initCreator(onSavedNavigate) {
       return;
     }
 
-    const userApiKey = (document.getElementById('gemini-api-key')?.value || '').trim();
-    if (userApiKey) localStorage.setItem('syntax3b_gemini_key', userApiKey);
+    const userApiKey = state.hasServerGeminiKey
+      ? ''
+      : (document.getElementById('gemini-api-key')?.value || '').trim();
+    if (!state.hasServerGeminiKey && userApiKey) {
+      localStorage.setItem('syntax3b_gemini_key', userApiKey);
+    }
 
     const btn = document.getElementById('btn-run-ai');
     btn.disabled = true;
@@ -109,7 +113,10 @@ export function initCreator(onSavedNavigate) {
         })
       });
 
-      const extracted = (data.questions || []).sort((a, b) => a.number - b.number);
+      const rawQuestions = Array.isArray(data.questions) ? data.questions : [];
+      const extracted = rawQuestions
+        .map((q, idx) => normalizeQuestion(q, idx))
+        .sort((a, b) => a.number - b.number);
       if (extracted.length === 0) {
         throw new Error('No questions could be extracted from the image(s).');
       }
@@ -157,17 +164,7 @@ export function initCreator(onSavedNavigate) {
       if (!Array.isArray(parsed) || parsed.length === 0) {
         throw new Error('JSON must be a non-empty array of question objects.');
       }
-      state.draftQuestions = parsed.map((q, i) => ({
-        number: Number(q.number) || i + 1,
-        question: String(q.question || ''),
-        options: {
-          A: String(q.options?.A || ''),
-          B: String(q.options?.B || ''),
-          C: String(q.options?.C || ''),
-          D: String(q.options?.D || '')
-        },
-        answer: ['A', 'B', 'C', 'D'].includes(String(q.answer).toUpperCase()) ? String(q.answer).toUpperCase() : 'A'
-      }));
+      state.draftQuestions = parsed.map((q, i) => normalizeQuestion(q, i));
       document.getElementById('bulk-json-box').classList.add('hidden');
       renderQuestionEditor();
     } catch (err) {
@@ -178,7 +175,7 @@ export function initCreator(onSavedNavigate) {
 
   // Delegated inputs inside question editor
   const listEl = document.getElementById('manual-questions-list');
-  listEl.addEventListener('input', (e) => {
+  const syncQuestionField = (e) => {
     const idx = Number(e.target.dataset.idx);
     const field = e.target.dataset.field;
     if (Number.isNaN(idx) || !state.draftQuestions[idx]) return;
@@ -190,7 +187,9 @@ export function initCreator(onSavedNavigate) {
     } else if (field === 'answer') {
       state.draftQuestions[idx].answer = e.target.value;
     }
-  });
+  };
+  listEl.addEventListener('input', syncQuestionField);
+  listEl.addEventListener('change', syncQuestionField);
 
   listEl.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-qaction]');
@@ -237,6 +236,28 @@ export function initCreator(onSavedNavigate) {
       return;
     }
 
+    for (let i = 0; i < state.draftQuestions.length; i++) {
+      const q = state.draftQuestions[i];
+      const qLabel = q.number || (i + 1);
+      if (!String(q.question || '').trim()) {
+        alertBox.textContent = `Question #${qLabel} is missing question text.`;
+        alertBox.classList.remove('hidden');
+        return;
+      }
+      for (const optKey of ['A', 'B', 'C', 'D']) {
+        if (!String(q.options?.[optKey] || '').trim()) {
+          alertBox.textContent = `Question #${qLabel} is missing Option ${optKey}.`;
+          alertBox.classList.remove('hidden');
+          return;
+        }
+      }
+    }
+
+    const saveBtn = document.getElementById('btn-save-reviewer');
+    if (saveBtn.disabled) return;
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving...';
+
     try {
       await api('/api/reviewers', {
         method: 'POST',
@@ -259,25 +280,53 @@ export function initCreator(onSavedNavigate) {
     } catch (err) {
       alertBox.textContent = err.message;
       alertBox.classList.remove('hidden');
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Save Reviewer';
     }
   });
 }
 
-function handleFiles(fileList) {
-  Array.from(fileList).forEach(file => {
-    if (!file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const dataUrl = ev.target.result;
-      state.uploadedImages.push({
-        base64: dataUrl.split(',')[1],
-        mimeType: file.type,
-        previewUrl: dataUrl
-      });
-      renderThumbs();
-    };
-    reader.readAsDataURL(file);
-  });
+function normalizeQuestion(q, idx) {
+  const item = q && typeof q === 'object' ? q : {};
+  const opts = item.options && typeof item.options === 'object' ? item.options : {};
+  const parsedNum = Number(item.number);
+  const upperAns = String(item.answer ?? '').trim().toUpperCase();
+  return {
+    number: Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum : idx + 1,
+    question: String(item.question ?? ''),
+    options: {
+      A: String(opts.A ?? ''),
+      B: String(opts.B ?? ''),
+      C: String(opts.C ?? ''),
+      D: String(opts.D ?? '')
+    },
+    answer: ['A', 'B', 'C', 'D'].includes(upperAns) ? upperAns : 'A'
+  };
+}
+
+async function handleFiles(fileList) {
+  const imageFiles = Array.from(fileList).filter(file => file.type && file.type.startsWith('image/'));
+  if (imageFiles.length === 0) return;
+
+  const loaded = await Promise.all(
+    imageFiles.map(file => new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const dataUrl = ev.target.result;
+        resolve({
+          base64: dataUrl.split(',')[1],
+          mimeType: file.type,
+          previewUrl: dataUrl
+        });
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    }))
+  );
+
+  loaded.filter(Boolean).forEach(img => state.uploadedImages.push(img));
+  renderThumbs();
 }
 
 function renderThumbs() {

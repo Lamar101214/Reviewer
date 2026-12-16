@@ -45,21 +45,23 @@ export function renderLibrary() {
       ? `<span class="badge badge-admin">Best: ${rev.bestScore.score}/${rev.bestScore.total} (${rev.bestScore.pct}%)</span>`
       : '';
 
+    const safeId = escapeHtml(rev.id);
+
     const primaryBtn = rev.isUnlocked
-      ? `<button type="button" class="btn-primary btn-sm" data-action="start" data-id="${rev.id}">Start Reviewer</button>`
-      : `<button type="button" class="btn-gold btn-sm" data-action="unlock" data-id="${rev.id}" data-title="${escapeHtml(rev.title)}">Enter Password 🔒</button>`;
+      ? `<button type="button" class="btn-primary btn-sm" data-action="start" data-id="${safeId}">Start Reviewer</button>`
+      : `<button type="button" class="btn-gold btn-sm" data-action="unlock" data-id="${safeId}" data-title="${escapeHtml(rev.title)}">Enter Password 🔒</button>`;
 
     let adminControls = '';
     if (isAdmin) {
       adminControls += rev.isDistributed
-        ? `<button type="button" class="btn-secondary btn-sm" data-action="set-pass" data-id="${rev.id}" data-title="${escapeHtml(rev.title)}">Change Key</button>
-           <button type="button" class="btn-secondary btn-sm" data-action="revoke" data-id="${rev.id}">Revoke</button>`
-        : `<button type="button" class="btn-gold btn-sm" data-action="set-pass" data-id="${rev.id}" data-title="${escapeHtml(rev.title)}">Distribute</button>`;
+        ? `<button type="button" class="btn-secondary btn-sm" data-action="set-pass" data-id="${safeId}" data-title="${escapeHtml(rev.title)}">Change Key</button>
+           <button type="button" class="btn-secondary btn-sm" data-action="revoke" data-id="${safeId}">Revoke</button>`
+        : `<button type="button" class="btn-gold btn-sm" data-action="set-pass" data-id="${safeId}" data-title="${escapeHtml(rev.title)}">Distribute</button>`;
     }
 
     const canDelete = isAdmin || rev.ownerId === state.currentUser?.id;
     const deleteBtn = canDelete
-      ? `<button type="button" class="btn-danger btn-sm" data-action="delete" data-id="${rev.id}">Delete</button>`
+      ? `<button type="button" class="btn-danger btn-sm" data-action="delete" data-id="${safeId}">Delete</button>`
       : '';
 
     card.innerHTML = `
@@ -125,15 +127,23 @@ export function initLibrary() {
       document.getElementById('admin-dist-modal').classList.remove('hidden');
       document.getElementById('admin-dist-pass-input').focus();
     } else if (action === 'revoke') {
-      await api(`/api/reviewers/${id}/distribute`, {
-        method: 'PATCH',
-        body: JSON.stringify({ isDistributed: false })
-      });
-      await refreshLibrary();
+      try {
+        await api(`/api/reviewers/${id}/distribute`, {
+          method: 'PATCH',
+          body: JSON.stringify({ isDistributed: false })
+        });
+        await refreshLibrary();
+      } catch (err) {
+        alert(err.message);
+      }
     } else if (action === 'delete') {
       if (!confirm('Permanently delete this reviewer?')) return;
-      await api(`/api/reviewers/${id}`, { method: 'DELETE' });
-      await refreshLibrary();
+      try {
+        await api(`/api/reviewers/${id}`, { method: 'DELETE' });
+        await refreshLibrary();
+      } catch (err) {
+        alert(err.message);
+      }
     }
   });
 

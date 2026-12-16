@@ -64,8 +64,13 @@ export function initAuth(onAuthenticated) {
   });
 
   document.getElementById('btn-logout').addEventListener('click', async () => {
-    await api('/api/auth/logout', { method: 'POST' });
-    state.currentUser = null;
-    location.reload();
+    try {
+      await api('/api/auth/logout', { method: 'POST' });
+    } catch (err) {
+      console.error('Logout error:', err);
+    } finally {
+      state.currentUser = null;
+      location.reload();
+    }
   });
 }

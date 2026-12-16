@@ -1,5 +1,5 @@
 const express = require('express');
-const { loadDB, saveDB } = require('../storage/db');
+const { loadDB, updateDB } = require('../storage/db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
@@ -26,75 +26,95 @@ router.get('/users', requireAuth, requireAdmin, (req, res) => {
 router.patch('/users/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
     const { role, status } = req.body || {};
-    const db = loadDB();
-    const target = db.users.find(u => u.id === req.params.id);
 
-    if (!target) {
-      return res.status(404).json({ error: 'User account not found.' });
+    if (role !== undefined && !['admin', 'user'].includes(role)) {
+      return res.status(400).json({ error: 'Role must be admin or user.' });
+    }
+    if (status !== undefined && !['approved', 'suspended', 'pending'].includes(status)) {
+      return res.status(400).json({ error: 'Status must be approved, suspended, or pending.' });
     }
 
-    if (target.id === req.currentUser.id) {
-      if (role && role !== 'admin') {
-        return res.status(400).json({ error: 'You cannot demote your own active admin account.' });
+    const updatedUser = await updateDB((draft) => {
+      const target = draft.users.find(u => u.id === req.params.id);
+      if (!target) {
+        const err = new Error('User account not found.');
+        err.status = 404;
+        throw err;
       }
-      if (status && status !== 'approved') {
-        return res.status(400).json({ error: 'You cannot suspend your own active admin account.' });
-      }
-    }
 
-    if (role) {
-      if (!['admin', 'user'].includes(role)) {
-        return res.status(400).json({ error: 'Role must be admin or user.' });
+      if (target.id === req.currentUser.id) {
+        if (role && role !== 'admin') {
+          const err = new Error('You cannot demote your own active admin account.');
+          err.status = 400;
+          throw err;
+        }
+        if (status && status !== 'approved') {
+          const err = new Error('You cannot suspend your own active admin account.');
+          err.status = 400;
+          throw err;
+        }
       }
-      target.role = role;
-    }
 
-    if (status) {
-      if (!['approved', 'suspended', 'pending'].includes(status)) {
-        return res.status(400).json({ error: 'Status must be approved, suspended, or pending.' });
+      if (role) {
+        target.role = role;
       }
-      target.status = status;
-    }
+      if (status) {
+        target.status = status;
+      }
 
-    await saveDB(db);
-    res.json({
-      user: {
+      return {
         id: target.id,
         username: target.username,
         displayName: target.displayName,
         role: target.role,
         status: target.status
-      }
+      };
     });
+
+    res.json({ user: updatedUser });
   } catch (err) {
-    console.error('Admin update user error:', err);
-    res.status(500).json({ error: err.message || 'Failed to update user account.' });
+    const status = err.status || 500;
+    if (status >= 500) console.error('Admin update user error:', err);
+    res.status(status).json({ error: err.message || 'Failed to update user account.' });
   }
 });
 
-// DELETE /api/admin/users/:id — Delete user account
+// DELETE /api/admin/users/:id — Delete user account while preserving all owned reviewers & Q&As
 router.delete('/users/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const db = loadDB();
-    const idx = db.users.findIndex(u => u.id === req.params.id);
+    await updateDB((draft) => {
+      const idx = draft.users.findIndex(u => u.id === req.params.id);
 
-    if (idx === -1) {
-      return res.status(404).json({ error: 'User account not found.' });
-    }
-    if (db.users[idx].id === req.currentUser.id) {
-      return res.status(400).json({ error: 'You cannot delete your own active admin account.' });
-    }
+      if (idx === -1) {
+        const err = new Error('User account not found.');
+        err.status = 404;
+        throw err;
+      }
+      if (draft.users[idx].id === req.currentUser.id) {
+        const err = new Error('You cannot delete your own active admin account.');
+        err.status = 400;
+        throw err;
+      }
 
-    const removedId = db.users[idx].id;
-    db.users.splice(idx, 1);
-    delete db.unlockedAccess[removedId];
-    delete db.scores[removedId];
-    await saveDB(db);
+      const removedId = draft.users[idx].id;
+      draft.users.splice(idx, 1);
+
+      // Reassign owned reviewers to the current admin so zero reviewers or Q&As are deleted or orphaned
+      for (const reviewer of draft.reviewers) {
+        if (reviewer.ownerId === removedId) {
+          reviewer.ownerId = req.currentUser.id;
+        }
+      }
+
+      delete draft.unlockedAccess[removedId];
+      delete draft.scores[removedId];
+    });
 
     res.json({ ok: true });
   } catch (err) {
-    console.error('Admin delete user error:', err);
-    res.status(500).json({ error: err.message || 'Failed to delete user account.' });
+    const status = err.status || 500;
+    if (status >= 500) console.error('Admin delete user error:', err);
+    res.status(status).json({ error: err.message || 'Failed to delete user account.' });
   }
 });
 

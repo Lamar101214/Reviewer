@@ -18,14 +18,47 @@ const supabase = hasSupabase
 
 let memoryCache = null;
 let initPromise = null;
+let writeQueue = Promise.resolve();
 
 function normalizeDB(parsed) {
   const db = parsed && typeof parsed === 'object' ? parsed : createSeedData();
   if (!Array.isArray(db.users)) db.users = [];
   if (!Array.isArray(db.reviewers)) db.reviewers = [];
-  if (!db.unlockedAccess) db.unlockedAccess = {};
-  if (!db.scores) db.scores = {};
+  if (!db.unlockedAccess || typeof db.unlockedAccess !== 'object' || Array.isArray(db.unlockedAccess)) {
+    db.unlockedAccess = {};
+  }
+  if (!db.scores || typeof db.scores !== 'object' || Array.isArray(db.scores)) {
+    db.scores = {};
+  }
   return db;
+}
+
+function cloneDB(db) {
+  return normalizeDB(JSON.parse(JSON.stringify(normalizeDB(db))));
+}
+
+function writeLocalAtomic(normalized) {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const tmpFile = path.join(
+    DATA_DIR,
+    `db.json.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+  );
+  const payload = JSON.stringify(normalized, null, 2);
+  try {
+    fs.writeFileSync(tmpFile, payload, 'utf8');
+    fs.renameSync(tmpFile, DB_FILE);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpFile)) {
+        fs.unlinkSync(tmpFile);
+      }
+    } catch {
+      // Ignore temporary file cleanup error
+    }
+    throw err;
+  }
 }
 
 function ensureLocalStorage() {
@@ -33,15 +66,46 @@ function ensureLocalStorage() {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
   if (!fs.existsSync(DB_FILE)) {
-    const initial = createSeedData();
-    fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), 'utf8');
+    const initial = normalizeDB(createSeedData());
+    writeLocalAtomic(initial);
   }
+}
+
+function enqueueWrite(task) {
+  const run = writeQueue.then(task, task);
+  writeQueue = run.catch(() => {});
+  return run;
+}
+
+async function persistNormalized(normalized) {
+  const snapshot = cloneDB(normalized);
+
+  if (!hasSupabase) {
+    writeLocalAtomic(snapshot);
+    memoryCache = snapshot;
+    return memoryCache;
+  }
+
+  const { error } = await supabase
+    .from('app_state')
+    .upsert(
+      { id: 'main', data: snapshot, updated_at: new Date().toISOString() },
+      { onConflict: 'id' }
+    );
+
+  if (error) {
+    console.error('Supabase saveDB sync error:', error.message);
+    throw new Error('Failed to persist data to Supabase: ' + error.message);
+  }
+
+  memoryCache = snapshot;
+  return memoryCache;
 }
 
 async function initDB() {
   if (initPromise) return initPromise;
 
-  initPromise = (async () => {
+  const run = (async () => {
     if (!hasSupabase) {
       ensureLocalStorage();
       const raw = fs.readFileSync(DB_FILE, 'utf8');
@@ -84,7 +148,15 @@ async function initDB() {
     return memoryCache;
   })();
 
-  return initPromise;
+  initPromise = run;
+  try {
+    return await run;
+  } catch (err) {
+    if (initPromise === run) {
+      initPromise = null;
+    }
+    throw err;
+  }
 }
 
 function loadDB() {
@@ -98,26 +170,33 @@ function loadDB() {
 }
 
 async function saveDB(db) {
-  const normalized = normalizeDB(db);
-  memoryCache = normalized;
-
-  if (!hasSupabase) {
-    ensureLocalStorage();
-    fs.writeFileSync(DB_FILE, JSON.stringify(normalized, null, 2), 'utf8');
-    return;
-  }
-
-  const { error } = await supabase
-    .from('app_state')
-    .upsert(
-      { id: 'main', data: normalized, updated_at: new Date().toISOString() },
-      { onConflict: 'id' }
-    );
-
-  if (error) {
-    console.error('Supabase saveDB sync error:', error.message);
-    throw new Error('Failed to persist data to Supabase: ' + error.message);
-  }
+  const snapshot = cloneDB(db);
+  return enqueueWrite(() => persistNormalized(snapshot));
 }
 
-module.exports = { initDB, loadDB, saveDB };
+async function updateDB(mutator) {
+  if (typeof mutator !== 'function') {
+    throw new TypeError('updateDB requires a mutator function.');
+  }
+
+  return enqueueWrite(async () => {
+    const current = loadDB();
+    const draft = cloneDB(current);
+    let shouldSave = true;
+    const controls = {
+      skipSave: () => {
+        shouldSave = false;
+      }
+    };
+
+    const result = await mutator(draft, controls);
+    if (!shouldSave) {
+      return result !== undefined ? result : current;
+    }
+
+    await persistNormalized(draft);
+    return result !== undefined ? result : memoryCache;
+  });
+}
+
+module.exports = { initDB, loadDB, saveDB, updateDB };

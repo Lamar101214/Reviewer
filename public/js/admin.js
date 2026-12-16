@@ -11,29 +11,41 @@ export async function loadAdminUsers() {
     (data.users || []).forEach(u => {
       const tr = document.createElement('tr');
       const isSelf = u.id === state.currentUser.id;
-      const isSuspended = u.status === 'suspended';
+      const safeId = escapeHtml(u.id);
+      const safeRole = escapeHtml(u.role);
+      const safeStatus = escapeHtml(u.status);
+
+      const statusBadgeClass = u.status === 'approved'
+        ? 'badge-user'
+        : (u.status === 'pending' ? 'badge-admin' : 'badge-locked');
 
       const roleBtn = u.role === 'admin'
-        ? `<button type="button" class="btn-secondary btn-sm" data-uact="role" data-val="user" data-id="${u.id}">Demote to User</button>`
-        : `<button type="button" class="btn-gold btn-sm" data-uact="role" data-val="admin" data-id="${u.id}">Promote to Admin</button>`;
+        ? `<button type="button" class="btn-secondary btn-sm" data-uact="role" data-val="user" data-id="${safeId}">Demote to User</button>`
+        : `<button type="button" class="btn-gold btn-sm" data-uact="role" data-val="admin" data-id="${safeId}">Promote to Admin</button>`;
 
-      const statusBtn = isSuspended
-        ? `<button type="button" class="btn-primary btn-sm" data-uact="status" data-val="approved" data-id="${u.id}">Approve / Reactivate</button>`
-        : `<button type="button" class="btn-danger btn-sm" data-uact="status" data-val="suspended" data-id="${u.id}">Suspend</button>`;
+      let statusBtns = '';
+      if (u.status === 'pending') {
+        statusBtns = `<button type="button" class="btn-primary btn-sm" data-uact="status" data-val="approved" data-id="${safeId}">Approve</button>
+                 <button type="button" class="btn-danger btn-sm" data-uact="status" data-val="suspended" data-id="${safeId}">Suspend</button>`;
+      } else if (u.status === 'suspended') {
+        statusBtns = `<button type="button" class="btn-primary btn-sm" data-uact="status" data-val="approved" data-id="${safeId}">Approve / Reactivate</button>`;
+      } else {
+        statusBtns = `<button type="button" class="btn-danger btn-sm" data-uact="status" data-val="suspended" data-id="${safeId}">Suspend</button>`;
+      }
 
       tr.innerHTML = `
         <td>${escapeHtml(u.displayName)}</td>
         <td>@${escapeHtml(u.username)}</td>
-        <td><span class="badge ${u.role === 'admin' ? 'badge-admin' : 'badge-user'}">${u.role}</span></td>
-        <td><span class="badge ${isSuspended ? 'badge-locked' : 'badge-user'}">${u.status}</span></td>
+        <td><span class="badge ${u.role === 'admin' ? 'badge-admin' : 'badge-user'}">${safeRole}</span></td>
+        <td><span class="badge ${statusBadgeClass}">${safeStatus}</span></td>
         <td>${u.ownedReviewers}</td>
         <td>
           ${isSelf
             ? '<span style="color:var(--text-steel); font-size:0.8rem;">Current Sovereign Session</span>'
             : `<div style="display:flex; flex-wrap:wrap; gap:6px;">
                  ${roleBtn}
-                 ${statusBtn}
-                 <button type="button" class="btn-danger btn-sm" data-uact="delete" data-id="${u.id}">Delete</button>
+                 ${statusBtns}
+                 <button type="button" class="btn-danger btn-sm" data-uact="delete" data-id="${safeId}">Delete</button>
                </div>`
           }
         </td>
