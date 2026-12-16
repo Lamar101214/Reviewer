@@ -6,11 +6,11 @@ A modular, dark-mode full-stack exam & reviewer platform styled after **Marvel's
 
 ## Features & Architecture
 
-1. **Dark-Mode Landing Page & Toast UX (`Syntax Error sa 3B`):**
-   - Doctor Doom tactical theme (`#0B0E0D` Latverian Obsidian, `#1B6B4A` Doom Cloak Emerald, `#C9A227` Sovereign Gold).
+1. **Responsive Sovereign Dark UI & Toast UX (`Syntax Error sa 3B`):**
+   - Built for **Phone, Tablet, and PC** with the Doctor Doom tactical palette (`#080B0A` Latverian Obsidian, `#1B6B4A` Doom Cloak Emerald, `#D4AF37` Sovereign Gold), custom Latverian shield favicon, zero-overflow responsive grids, and floating smooth **Scroll-to-Top** navigation.
    - Non-blocking toast notifications (`success`, `error`, `warning`, `info`), `Escape`/backdrop modal dismissal, and automatic session-expiry recovery.
 2. **Role-Based Access Control (RBAC) & Account Security:**
-   - **Admin (`admin`):** Moderates registered accounts with summary stats, live search, and status filters (approve, suspend, promote/demote, delete — deleting a user preserves all owned reviewers & Q&As by reassigning them to Admin), creates/edits reviewers, distributes reviewers with per-reviewer passwords, and exports sanitized **Admin Vault JSON Backups** (`GET /api/admin/backup`). Distributed Vault deletion requires typing `DELETE` to prevent accidental loss.
+   - **Admin (`admin`):** Moderates registered accounts with summary stats, live search, status filters, and **mobile-stacked moderation cards** on phone/narrow screens (approve, suspend, promote/demote, delete — deleting a user preserves all owned reviewers & Q&As by reassigning them to Admin), creates/edits reviewers, distributes reviewers with per-reviewer passwords, and exports sanitized **Admin Vault JSON Backups** (`GET /api/admin/backup`). Distributed Vault deletion requires typing `DELETE` to prevent accidental loss.
    - **User (`user`):** Creates and edits personal private reviewers (manually or via AI) and accesses Admin-distributed reviewers **only** after entering the exact password set by the Admin for that reviewer.
    - **Change Password & Visibility Toggles:** Authenticated users and admins can update their password anytime via the navbar **Password** modal (`POST /api/auth/change-password`), with current-password verification and automatic session regeneration. All sign-in, registration, unlock, and password-change inputs include **Show/Hide** password toggles that automatically reset to masked on modal/tab transitions.
 3. **Dual Reviewer Forge (Create & Edit Existing Reviewers):**
@@ -21,7 +21,8 @@ A modular, dark-mode full-stack exam & reviewer platform styled after **Marvel's
    - **Normal Order vs Random Order:** Switch explicitly between original verbatim **Normal Order** and **Random Order** (Fisher-Yates question and choice shuffling with anti-memorization `1..N` numbering, persisted in `localStorage`). Clicking **Random Order** again or clicking **Reset** while in Random Order reshuffles questions and choices with a non-repeating first question.
    - **Auto-Save & Resume Progress:** In-progress quiz sessions (order, shuffled choices, answers, flags, timer, and current index) auto-save per user in `localStorage` so reviewers display an **In Progress** badge and **Resume Reviewer** button in the library; progress clears automatically on Reset, order switch, restart, or completion.
    - **Auto-Next, Next Unanswered & Streak:** Toggle **Auto-Next** (persisted) to advance automatically in Single View, jump straight to skipped items with **Next Unanswered**, see instant inline feedback (`✓ Correct!` or the correct answer text on misses), and track consecutive correct answers with a live **streak** badge.
-   - **In-Quiz Search & Library Sorting:** Filter questions and choices live in **All Questions** view with the built-in quiz search bar, and browse the library with live tab counts (`Admin Distributed Vault (N)` / `My Personal Library (N)`) plus sorting by **Newest**, **Title A–Z**, **Most Questions**, or **Best Score**.
+   - **Library Overview, In-Quiz Search & Sorting:** View live **Library Overview** stats (`Vault Exams`, `Personal Library`, `Total Questions`, `Avg Best Score`), filter questions and choices live in **All Questions** view with the built-in quiz search bar, and browse the library with live tab counts (`Admin Distributed Vault (N)` / `My Personal Library (N)`) plus sorting by **Newest**, **Title A–Z**, **Most Questions**, or **Best Score**.
+   - **Mobile-Ergonomic Quiz Navigation:** Features a **collapsible mobile Question Map** for longer exams and a **sticky thumb-friendly quiz footer** (`Previous`, `Next Unanswered`, `Next`) on phone screens (`<= 640px`), while staying fully expanded with keyboard shortcuts on Tablet & PC.
    - **Question Flagging & Practice Drills:** Bookmark tricky items with **Flag** (`☆ Flag` / `★ Flagged`, gold navigator pip) and launch **Review Flagged** or **Retry Missed Only** drills from the toolbar or completion summary without overwriting full-quiz best scores.
    - **Live Timer, Accuracy & Completion Summary:** Tracks live elapsed time (`⏱ MM:SS`) and live accuracy percentage during the quiz, then displays final score, mastery badge, completion time, missed-questions review, and **Restart Full Quiz**.
    - **Keyboard Shortcuts (Single View):** Press `A`–`D` or `1`–`4` to answer, `←` / `→` to navigate, `Enter` / `Space` to advance after answering, and `F` to flag/unflag the current question.
@@ -66,7 +67,7 @@ npm test
 
 > On Windows PowerShell where script execution policy restricts `npm.ps1`, run `npm.cmd test`.
 
-The suite runs against an isolated ephemeral port in local storage mode, backs up and restores any existing `data/db.json` automatically, and verifies health checks, security headers, auth & password changes, RBAC, editing existing reviewers, Admin Vault backups, score validation, `updateDB` rollback safety, and frontend static/XSS checks.
+The suite runs against an isolated ephemeral port in local storage mode, backs up and restores any existing `data/db.json` automatically, and verifies health checks, security headers, auth & password changes, RBAC, editing existing reviewers, Admin Vault backups, score validation, `updateDB` rollback safety, and frontend static/responsive UI/XSS checks.
 
 ---
 

@@ -57,7 +57,7 @@ function renderAdminUsers() {
 
   if (filtered.length === 0) {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td colspan="6" style="text-align:center; color:var(--text-steel); padding:24px;">No matching user accounts found.</td>`;
+    tr.innerHTML = `<td colspan="6" data-label="" style="text-align:center; color:var(--text-steel); padding:24px;">No matching user accounts found.</td>`;
     tbody.appendChild(tr);
     return;
   }
@@ -88,12 +88,12 @@ function renderAdminUsers() {
     }
 
     tr.innerHTML = `
-      <td>${escapeHtml(u.displayName)}</td>
-      <td>@${escapeHtml(u.username)}</td>
-      <td><span class="badge ${u.role === 'admin' ? 'badge-admin' : 'badge-user'}">${safeRole}</span></td>
-      <td><span class="badge ${statusBadgeClass}">${safeStatus}</span></td>
-      <td>${u.ownedReviewers}</td>
-      <td>
+      <td data-label="Display Name">${escapeHtml(u.displayName)}</td>
+      <td data-label="Username">@${escapeHtml(u.username)}</td>
+      <td data-label="Role"><span class="badge ${u.role === 'admin' ? 'badge-admin' : 'badge-user'}">${safeRole}</span></td>
+      <td data-label="Status"><span class="badge ${statusBadgeClass}">${safeStatus}</span></td>
+      <td data-label="Reviewers">${u.ownedReviewers}</td>
+      <td data-label="Actions">
         ${isSelf
           ? '<span style="color:var(--text-steel); font-size:0.8rem;">Current Sovereign Session</span>'
           : `<div style="display:flex; flex-wrap:wrap; gap:6px;">

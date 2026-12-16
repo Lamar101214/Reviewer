@@ -27,6 +27,8 @@ function switchWorkspaceView(viewName) {
   if (viewName === 'admin') {
     loadAdminUsers();
   }
+
+  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 async function enterWorkspace() {
@@ -96,6 +98,19 @@ async function bootstrap() {
   document.querySelectorAll('#workspace-tabs .tab-btn').forEach(btn => {
     btn.addEventListener('click', () => switchWorkspaceView(btn.dataset.view));
   });
+
+  // Smooth scroll-to-top button
+  const scrollTopBtn = document.getElementById('btn-scroll-top');
+  if (scrollTopBtn) {
+    const syncScrollTopVisibility = () => {
+      scrollTopBtn.classList.toggle('hidden', window.scrollY <= 360);
+    };
+    window.addEventListener('scroll', syncScrollTopVisibility, { passive: true });
+    scrollTopBtn.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    syncScrollTopVisibility();
+  }
 
   try {
     const session = await api('/api/session');

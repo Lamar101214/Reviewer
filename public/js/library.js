@@ -48,6 +48,56 @@ function clearSavedProgressForReviewer(userId, reviewerId) {
   }
 }
 
+function renderLibraryStats() {
+  const statsEl = document.getElementById('library-stats');
+  if (!statsEl) return;
+
+  const distributed = Array.isArray(state.distributedReviewers) ? state.distributedReviewers : [];
+  const mine = Array.isArray(state.myReviewers) ? state.myReviewers : [];
+
+  const uniqueById = new Map();
+  for (const r of distributed) {
+    if (r && r.id != null) uniqueById.set(r.id, r);
+  }
+  for (const r of mine) {
+    if (r && r.id != null) {
+      const existing = uniqueById.get(r.id);
+      if (!existing || (!existing.bestScore && r.bestScore)) {
+        uniqueById.set(r.id, r);
+      }
+    }
+  }
+
+  const uniqueReviewers = Array.from(uniqueById.values());
+  const totalQuestions = uniqueReviewers.reduce((sum, r) => sum + (Number(r.questionCount) || 0), 0);
+
+  const scored = uniqueReviewers.filter(
+    r => r.bestScore && r.bestScore.pct != null && Number.isFinite(Number(r.bestScore.pct))
+  );
+  const avgBestScore = scored.length > 0
+    ? `${Math.round(scored.reduce((sum, r) => sum + Number(r.bestScore.pct), 0) / scored.length)}%`
+    : '—';
+
+  statsEl.innerHTML = `
+    <div class="stat-card" style="border-top-color:var(--sovereign-gold);">
+      <span class="stat-value" style="color:var(--sovereign-gold);">${distributed.length}</span>
+      <span class="stat-label">Vault Exams</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value">${mine.length}</span>
+      <span class="stat-label">Personal Library</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-value">${totalQuestions}</span>
+      <span class="stat-label">Total Questions</span>
+    </div>
+    <div class="stat-card" style="border-top-color:var(--doom-glow);">
+      <span class="stat-value" style="color:var(--doom-glow);">${avgBestScore}</span>
+      <span class="stat-label">Avg Best Score</span>
+    </div>
+  `;
+}
+
 export async function refreshLibrary() {
   const data = await api('/api/reviewers');
   state.myReviewers = data.myReviewers || [];
@@ -56,6 +106,8 @@ export async function refreshLibrary() {
 }
 
 export function renderLibrary() {
+  renderLibraryStats();
+
   const btnDist = document.getElementById('filter-distributed');
   const btnMine = document.getElementById('filter-mine');
   if (btnDist) {

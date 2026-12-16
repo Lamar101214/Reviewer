@@ -1144,6 +1144,85 @@ describe('i. Frontend Static & Security Checks', () => {
     assert.ok(css.includes('.password-toggle') && css.includes('.quiz-streak-pill') && css.includes('prefers-reduced-motion'));
   });
 
+  it('responsive Phone/Tablet/PC UI checks: favicon, new DOM hooks, admin data-label cards, and CSS breakpoints', () => {
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT_DIR, 'public', 'css', 'doom-theme.css'), 'utf8');
+    const faviconPath = path.join(ROOT_DIR, 'public', 'favicon.svg');
+    const librarySrc = fs.readFileSync(path.join(publicJsDir, 'library.js'), 'utf8');
+    const quizSrc = fs.readFileSync(path.join(publicJsDir, 'quiz.js'), 'utf8');
+    const mainSrc = fs.readFileSync(path.join(publicJsDir, 'main.js'), 'utf8');
+    const adminSrc = fs.readFileSync(path.join(publicJsDir, 'admin.js'), 'utf8');
+
+    // 1. Favicon exists, is valid SVG, and is linked in index.html
+    assert.ok(fs.existsSync(faviconPath), 'public/favicon.svg must exist');
+    const faviconSvg = fs.readFileSync(faviconPath, 'utf8').trim();
+    assert.ok(
+      faviconSvg.startsWith('<svg') && faviconSvg.endsWith('</svg>') && faviconSvg.includes('viewBox='),
+      'public/favicon.svg must be valid SVG markup'
+    );
+    assert.ok(
+      /<link[^>]*rel=["']icon["'][^>]*href=["']\/favicon\.svg["'][^>]*>/i.test(html),
+      'public/index.html must reference /favicon.svg'
+    );
+
+    // 2. Zero duplicate DOM IDs in public/index.html
+    const allHtmlIds = [...html.matchAll(/(?<![A-Za-z0-9_-])id=["']([^"']+)["']/g)].map((m) => m[1]);
+    const seenIds = new Set();
+    const duplicateIds = [];
+    for (const id of allHtmlIds) {
+      if (seenIds.has(id)) duplicateIds.push(id);
+      seenIds.add(id);
+    }
+    assert.deepEqual(duplicateIds, [], `Found duplicate DOM IDs in public/index.html: ${JSON.stringify(duplicateIds)}`);
+
+    // 3. New responsive hooks exist in index.html and are wired in library.js, quiz.js, and main.js
+    for (const hookId of ['library-stats', 'btn-toggle-pills', 'btn-scroll-top']) {
+      assert.ok(
+        new RegExp(`id=["']${hookId}["']`).test(html),
+        `public/index.html must contain #${hookId}`
+      );
+    }
+    assert.ok(
+      librarySrc.includes("getElementById('library-stats')") && librarySrc.includes('renderLibraryStats'),
+      'public/js/library.js must wire #library-stats via renderLibraryStats()'
+    );
+    assert.ok(
+      quizSrc.includes("getElementById('btn-toggle-pills')") &&
+        quizSrc.includes('syncPillsCollapse') &&
+        quizSrc.includes('collapsed-mobile'),
+      'public/js/quiz.js must wire #btn-toggle-pills and .collapsed-mobile'
+    );
+    assert.ok(
+      mainSrc.includes("getElementById('btn-scroll-top')"),
+      'public/js/main.js must wire #btn-scroll-top'
+    );
+
+    // 4. admin.js includes data-label attributes on all 6 table cells for mobile stacked cards
+    for (const label of ['Display Name', 'Username', 'Role', 'Status', 'Reviewers', 'Actions']) {
+      assert.ok(
+        adminSrc.includes(`data-label="${label}"`),
+        `public/js/admin.js must include data-label="${label}" on user table cells`
+      );
+    }
+
+    // 5. Responsive CSS breakpoints, zero-overflow grid, custom select arrow suppression, and mobile hooks
+    for (const bp of ['640px', '720px', '960px']) {
+      assert.ok(css.includes(bp), `public/css/doom-theme.css must define ${bp} responsive breakpoint`);
+    }
+    assert.ok(
+      css.includes('minmax(min(100%,'),
+      'public/css/doom-theme.css must use zero-overflow minmax(min(100%, ...) grid sizing'
+    );
+    assert.ok(
+      css.includes('appearance: none') && css.includes('select::picker-icon'),
+      'public/css/doom-theme.css must suppress native <select> arrows via appearance: none and select::picker-icon'
+    );
+    assert.ok(
+      css.includes('.collapsed-mobile') && css.includes('attr(data-label)'),
+      'public/css/doom-theme.css must style .collapsed-mobile and mobile admin card attr(data-label)'
+    );
+  });
+
   it('every getElementById(...) ID in public/js/*.js exists in public/index.html or is dynamically generated in JS, and all module imports resolve', () => {
     const html = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
     const htmlIds = new Set(

@@ -14,6 +14,7 @@ let autoNextTimeoutId = null;
 let quizTimerIntervalId = null;
 let answerStreak = 0;
 let quizSearchQuery = '';
+let mobilePillsExpanded = false;
 
 function readStorage(key, fallback) {
   try {
@@ -417,9 +418,11 @@ function syncOrderButtons() {
   const randomActive = isRandomOrder();
   if (normalBtn) {
     normalBtn.className = randomActive ? 'btn-secondary btn-sm' : 'btn-primary btn-sm';
+    normalBtn.setAttribute('aria-pressed', String(!randomActive));
   }
   if (randomBtn) {
     randomBtn.className = randomActive ? 'btn-gold btn-sm' : 'btn-secondary btn-sm';
+    randomBtn.setAttribute('aria-pressed', String(randomActive));
   }
 }
 
@@ -428,6 +431,7 @@ function syncStudyButton() {
   if (!studyBtn) return;
   studyBtn.textContent = `Study Mode: ${state.studyMode ? 'ON' : 'OFF'}`;
   studyBtn.className = state.studyMode ? 'btn-gold btn-sm' : 'btn-secondary btn-sm';
+  studyBtn.setAttribute('aria-pressed', String(Boolean(state.studyMode)));
 }
 
 function syncAutoNextButton() {
@@ -435,6 +439,7 @@ function syncAutoNextButton() {
   if (!autoBtn) return;
   autoBtn.textContent = `Auto-Next: ${state.autoNext ? 'ON' : 'OFF'}`;
   autoBtn.className = state.autoNext ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+  autoBtn.setAttribute('aria-pressed', String(Boolean(state.autoNext)));
 }
 
 function syncFlaggedButton() {
@@ -449,8 +454,32 @@ function syncViewButtons() {
   const singleBtn = document.getElementById('btn-view-single');
   const allBtn = document.getElementById('btn-view-all');
   const isSingle = state.quizViewMode === 'single';
-  if (singleBtn) singleBtn.className = isSingle ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
-  if (allBtn) allBtn.className = isSingle ? 'btn-secondary btn-sm' : 'btn-primary btn-sm';
+  if (singleBtn) {
+    singleBtn.className = isSingle ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+    singleBtn.setAttribute('aria-pressed', String(isSingle));
+  }
+  if (allBtn) {
+    allBtn.className = isSingle ? 'btn-secondary btn-sm' : 'btn-primary btn-sm';
+    allBtn.setAttribute('aria-pressed', String(!isSingle));
+  }
+}
+
+function syncPillsCollapse(total = getActiveItems().length) {
+  const pillsEl = document.getElementById('quiz-pills');
+  const toggleBtn = document.getElementById('btn-toggle-pills');
+  const answeredCount = Object.keys(state.userAnswers || {}).length;
+  const shouldCollapse = !mobilePillsExpanded && total > 10;
+
+  if (pillsEl) {
+    pillsEl.classList.toggle('collapsed-mobile', shouldCollapse);
+  }
+  if (toggleBtn) {
+    toggleBtn.classList.toggle('hidden', total <= 10);
+    toggleBtn.textContent = mobilePillsExpanded
+      ? `Hide Question Map (${total}) ▴`
+      : `Question Map (${answeredCount}/${total}) ▾`;
+    toggleBtn.setAttribute('aria-expanded', String(mobilePillsExpanded));
+  }
 }
 
 function updateQuizMeta() {
@@ -719,6 +748,7 @@ export async function openQuizById(id) {
     clearAutoNextTimer();
     stopQuizTimer();
     answerStreak = 0;
+    mobilePillsExpanded = false;
     clearQuizSearch();
 
     const savedOrder = readStorage(STORAGE_KEY_ORDER, 'normal') === 'random' ? 'random' : 'normal';
@@ -771,6 +801,7 @@ export async function openQuizById(id) {
     resetAndStartQuizTimer(initialElapsedSec);
 
     renderQuiz();
+    window.scrollTo({ top: 0, behavior: 'instant' });
 
     if (restored) {
       showToast(`Resumed progress (${restored.answeredCount}/${state.quizItems.length})!`, 'info');
@@ -845,6 +876,7 @@ export function renderQuiz() {
     });
     pillsEl.appendChild(p);
   });
+  syncPillsCollapse(total);
 
   // Completion Summary
   renderSummary(items, correctCount);
@@ -1047,10 +1079,19 @@ function handleAnswer(itemIdx, origLetter) {
 }
 
 export function initQuiz(onBackToLibrary) {
+  syncViewButtons();
   syncOrderButtons();
   syncAutoNextButton();
   syncStudyButton();
   syncFlaggedButton();
+
+  const togglePillsBtn = document.getElementById('btn-toggle-pills');
+  if (togglePillsBtn) {
+    togglePillsBtn.addEventListener('click', () => {
+      mobilePillsExpanded = !mobilePillsExpanded;
+      syncPillsCollapse(getActiveItems().length);
+    });
+  }
 
   document.getElementById('btn-exit-quiz').addEventListener('click', async () => {
     clearAutoNextTimer();
