@@ -3633,11 +3633,13 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
   .matching-actions button {
     width: 100%;
   }
+}
 
-  .music-player {
+/* ==================== PERSISTENT MUSIC PLAYER ==================== */
+.music-player {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: 78px;
+  bottom: 22px;
   z-index: 900;
   display: flex;
   align-items: center;
@@ -3700,6 +3702,7 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
   border-radius: 8px;
   width: 30px;
   height: 30px;
+  padding: 0;
   cursor: pointer;
 }
 
@@ -3716,6 +3719,9 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
 
 #mp-volume {
   width: 72px;
+  padding: 0;
+  border: none;
+  background: transparent;
   accent-color: #34d399;
 }
 
@@ -3727,6 +3733,4 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
 
 .music-player.is-minimized .mp-info {
   min-width: auto;
-}
-
 }
