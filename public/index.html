@@ -1085,7 +1085,32 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <button type="button" id="btn-scroll-top" class="scroll-top-btn hidden" aria-label="Scroll to top">↑</button>
+  
+<!-- Persistent Music Player -->
+  <div id="music-player" class="music-player" aria-label="Music Player">
+    <div class="mp-info">
+      <div class="mp-disc" id="mp-disc" aria-hidden="true"></div>
+      <div class="mp-meta">
+        <div class="mp-title" id="mp-title">No track selected</div>
+        <div class="mp-artist" id="mp-artist">Study Mix</div>
+      </div>
+    </div>
 
+    <div class="mp-controls">
+      <button type="button" id="mp-prev" class="mp-btn" aria-label="Previous track">⏮</button>
+      <button type="button" id="mp-play" class="mp-btn mp-btn-primary" aria-label="Play or pause">▶</button>
+      <button type="button" id="mp-next" class="mp-btn" aria-label="Next track">⏭</button>
+    </div>
+
+    <div class="mp-volume-wrap">
+      <input type="range" id="mp-volume" min="0" max="1" step="0.05" value="0.5" aria-label="Volume" />
+      <button type="button" id="mp-toggle" class="mp-btn mp-btn-sm" aria-label="Minimize player">—</button>
+    </div>
+
+    <audio id="mp-audio" preload="metadata"></audio>
+  </div>
+
+  
   <script type="module" src="/js/main.js"></script>
 </body>
 </html>

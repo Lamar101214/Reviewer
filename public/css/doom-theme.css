@@ -3633,4 +3633,100 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
   .matching-actions button {
     width: 100%;
   }
+
+  .music-player {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(12, 18, 16, 0.92);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  color: #e5f5ee;
+}
+
+.mp-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 140px;
+}
+
+.mp-disc {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #34d399 0 22%, #111816 24% 62%, #2b3a34 64% 100%);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  flex-shrink: 0;
+}
+
+.mp-disc.is-spinning {
+  animation: mp-spin 3.5s linear infinite;
+}
+
+@keyframes mp-spin {
+  to { transform: rotate(360deg); }
+}
+
+.mp-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.mp-artist {
+  font-size: 0.72rem;
+  color: #8ba599;
+}
+
+.mp-controls,
+.mp-volume-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mp-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e5f5ee;
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
+}
+
+.mp-btn-primary {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.6);
+}
+
+.mp-btn-sm {
+  width: 24px;
+  height: 24px;
+  font-size: 0.8rem;
+}
+
+#mp-volume {
+  width: 72px;
+  accent-color: #34d399;
+}
+
+.music-player.is-minimized .mp-meta,
+.music-player.is-minimized .mp-controls,
+.music-player.is-minimized #mp-volume {
+  display: none;
+}
+
+.music-player.is-minimized .mp-info {
+  min-width: auto;
+}
+
 }

@@ -8,6 +8,7 @@ import { initLibrary, refreshLibrary } from './library.js';
 import { initCreator, syncCreatorSectionOptions } from './creator.js';
 import { initQuiz } from './quiz.js';
 import { initAdmin, loadAdminUsers } from './admin.js';
+import { initMusicPlayer } from './player.js';
 
 const WORKSPACE_VIEWS = ['dashboard', 'library', 'leaderboard', 'sections', 'creator', 'admin'];
 const STORAGE_KEY_ACTIVE_SECTION = 'syntax3b_active_section';
@@ -191,6 +192,7 @@ async function bootstrap() {
   initCreator(switchWorkspaceView);
   initQuiz(switchWorkspaceView);
   initAdmin();
+  initMusicPlayer();
 
   // Keep workspace tabs, section context bar, and all views hidden whenever Quiz Player opens
   const viewQuiz = document.getElementById('view-quiz');
