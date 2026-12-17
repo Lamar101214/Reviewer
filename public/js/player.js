@@ -13,7 +13,7 @@ const TRACKS = [
   { title: 'Nokia', artist: 'Drake', src: '/audio/Nokia`.mp3' },
   { title: 'Timeless', artist: 'The Weeknd', src: '/audio/Timeless.mp3' },
   { title: 'City Girls', artist: 'Chris Brown', src: '/audio/CityGirls.mp3' },
-  { title: 'Para Sa Streets', artist: 'Hev Abi', src: '/audio/ParaSaStreets.mp3' },
+  { title: 'Para Sa Streets', artist: 'Hev Abi', src: '/audio/ParaSaStreet.mp3' },
   { title: 'Aint in La', artist: 'Adela', src: '/audio/AintInLa.mp3' }
 ];
 
