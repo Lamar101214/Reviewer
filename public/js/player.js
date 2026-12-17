@@ -3,7 +3,7 @@ const TRACKS = [
   { title: 'Cold Shoulder', artist: 'Drake', src: '/audio/ColdShoulder.mp3' },
   { title: 'Faded Off', artist: 'Hev Abi', src: '/audio/FadedOff.mp3' },
   { title: 'Scientist & Engineer', artist: 'Killer Mike', src: '/audio/Scientist&Engineer.mp3' },
-  { title: 'Hong Kong', artist: 'The Weeknd', src: '/audio/HongKong.mp3' }
+  { title: 'Hong Kong', artist: 'The Weeknd', src: '/audio/HK.mp3' }
 ];
 
 const STORAGE_KEY_VOLUME = 'syntax3b_player_volume';
