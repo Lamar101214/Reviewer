@@ -108,6 +108,14 @@ router.delete('/users/:id', requireAuth, requireAdmin, async (req, res) => {
 
       delete draft.unlockedAccess[removedId];
       delete draft.scores[removedId];
+
+      // Remove user's section memberships and stats without deleting any section or reviewer
+      if (Array.isArray(draft.sectionMembers)) {
+        draft.sectionMembers = draft.sectionMembers.filter(m => m.userId !== removedId);
+      }
+      if (draft.userStats && typeof draft.userStats === 'object') {
+        delete draft.userStats[removedId];
+      }
     });
 
     res.json({ ok: true });
@@ -118,11 +126,14 @@ router.delete('/users/:id', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// GET /api/admin/backup — Export sanitized Admin Vault & reviewers backup JSON (never leaks password hashes)
+// GET /api/admin/backup — Export sanitized Admin Vault & reviewers backup JSON (never leaks password hashes or sessions)
 router.get('/backup', requireAuth, requireAdmin, (req, res) => {
   const db = loadDB();
   const users = Array.isArray(db.users) ? db.users : [];
   const rawReviewers = Array.isArray(db.reviewers) ? db.reviewers : [];
+  const rawSections = Array.isArray(db.sections) ? db.sections : [];
+  const rawMembers = Array.isArray(db.sectionMembers) ? db.sectionMembers : [];
+  const rawSettings = db.settings && typeof db.settings === 'object' ? db.settings : {};
 
   const reviewers = rawReviewers.map(r => {
     const questions = Array.isArray(r.questions) ? r.questions : [];
@@ -132,12 +143,38 @@ router.get('/backup', requireAuth, requireAdmin, (req, res) => {
       subject: r.subject,
       ownerId: r.ownerId,
       ownerUsername: r.ownerUsername,
+      sectionId: r.sectionId || null,
+      category: r.category || 'General',
+      isPinned: Boolean(r.isPinned),
       isDistributed: Boolean(r.isDistributed),
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       questions
     };
   });
+
+  const sections = rawSections.map(s => ({
+    id: s.id,
+    name: s.name,
+    school: s.school || '',
+    description: s.description || '',
+    announcement: s.announcement || '',
+    inviteCode: s.inviteCode,
+    requireApproval: Boolean(s.requireApproval),
+    createdBy: s.createdBy,
+    createdAt: s.createdAt,
+    updatedAt: s.updatedAt || s.createdAt
+  }));
+
+  const settings = {
+    allowUserSectionCreation: rawSettings.allowUserSectionCreation !== false,
+    maxSectionsPerUser:
+      Number.isInteger(rawSettings.maxSectionsPerUser) &&
+      rawSettings.maxSectionsPerUser >= 1 &&
+      rawSettings.maxSectionsPerUser <= 50
+        ? rawSettings.maxSectionsPerUser
+        : 5
+  };
 
   const distributedCount = reviewers.filter(r => r.isDistributed).length;
   const totalQuestions = reviewers.reduce((sum, r) => sum + r.questions.length, 0);
@@ -149,10 +186,122 @@ router.get('/backup', requireAuth, requireAdmin, (req, res) => {
       userCount: users.length,
       reviewerCount: reviewers.length,
       distributedCount,
-      totalQuestions
+      totalQuestions,
+      sectionCount: sections.length,
+      sectionMemberCount: rawMembers.length
     },
+    settings,
+    sections,
+    sectionMemberCount: rawMembers.length,
     reviewers
   });
+});
+
+// GET /api/admin/settings — Read platform-wide section creation settings
+router.get('/settings', requireAuth, requireAdmin, (req, res) => {
+  const db = loadDB();
+  const raw = db.settings && typeof db.settings === 'object' ? db.settings : {};
+
+  res.json({
+    settings: {
+      allowUserSectionCreation: raw.allowUserSectionCreation !== false,
+      maxSectionsPerUser:
+        Number.isInteger(raw.maxSectionsPerUser) &&
+        raw.maxSectionsPerUser >= 1 &&
+        raw.maxSectionsPerUser <= 50
+          ? raw.maxSectionsPerUser
+          : 5
+    }
+  });
+});
+
+// PATCH /api/admin/settings — Update platform-wide section creation settings
+router.patch('/settings', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const { allowUserSectionCreation, maxSectionsPerUser } = req.body || {};
+
+    if (allowUserSectionCreation !== undefined && typeof allowUserSectionCreation !== 'boolean') {
+      return res.status(400).json({ error: 'allowUserSectionCreation must be a boolean.' });
+    }
+    if (
+      maxSectionsPerUser !== undefined &&
+      (typeof maxSectionsPerUser !== 'number' ||
+        !Number.isInteger(maxSectionsPerUser) ||
+        maxSectionsPerUser < 1 ||
+        maxSectionsPerUser > 50)
+    ) {
+      return res.status(400).json({ error: 'maxSectionsPerUser must be an integer between 1 and 50.' });
+    }
+    if (allowUserSectionCreation === undefined && maxSectionsPerUser === undefined) {
+      return res.status(400).json({ error: 'Please specify at least one setting to update.' });
+    }
+
+    const settings = await updateDB((draft) => {
+      if (!draft.settings || typeof draft.settings !== 'object' || Array.isArray(draft.settings)) {
+        draft.settings = { allowUserSectionCreation: true, maxSectionsPerUser: 5 };
+      }
+      if (allowUserSectionCreation !== undefined) {
+        draft.settings.allowUserSectionCreation = allowUserSectionCreation;
+      }
+      if (maxSectionsPerUser !== undefined) {
+        draft.settings.maxSectionsPerUser = maxSectionsPerUser;
+      }
+
+      return {
+        allowUserSectionCreation: draft.settings.allowUserSectionCreation !== false,
+        maxSectionsPerUser:
+          Number.isInteger(draft.settings.maxSectionsPerUser) &&
+          draft.settings.maxSectionsPerUser >= 1 &&
+          draft.settings.maxSectionsPerUser <= 50
+            ? draft.settings.maxSectionsPerUser
+            : 5
+      };
+    });
+
+    res.json({ settings });
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) console.error('Admin update settings error:', err);
+    res.status(status).json({ error: err.message || 'Failed to update platform settings.' });
+  }
+});
+
+// GET /api/admin/sections — List all sections across the platform with counts and creator info
+router.get('/sections', requireAuth, requireAdmin, (req, res) => {
+  const db = loadDB();
+  const usersById = new Map((db.users || []).map(u => [u.id, u]));
+  const members = Array.isArray(db.sectionMembers) ? db.sectionMembers : [];
+  const reviewers = Array.isArray(db.reviewers) ? db.reviewers : [];
+
+  const sections = (db.sections || []).map(s => {
+    const secMembers = members.filter(m => m.sectionId === s.id);
+    const memberCount = secMembers.filter(m => m.status === 'approved').length;
+    const pendingMemberCount = secMembers.filter(m => m.status === 'pending').length;
+    const officerCount = secMembers.filter(m => m.status === 'approved' && m.role === 'officer').length;
+    const reviewerCount = reviewers.filter(r => r.sectionId === s.id).length;
+    const creator = usersById.get(s.createdBy) || null;
+
+    return {
+      id: s.id,
+      name: s.name,
+      school: s.school || '',
+      description: s.description || '',
+      announcement: s.announcement || '',
+      inviteCode: s.inviteCode,
+      requireApproval: Boolean(s.requireApproval),
+      createdBy: s.createdBy,
+      creatorUsername: creator ? creator.username : null,
+      creatorDisplayName: creator ? (creator.displayName || creator.username) : null,
+      memberCount,
+      pendingMemberCount,
+      officerCount,
+      reviewerCount,
+      createdAt: s.createdAt,
+      updatedAt: s.updatedAt || s.createdAt
+    };
+  });
+
+  res.json({ sections });
 });
 
 module.exports = router;

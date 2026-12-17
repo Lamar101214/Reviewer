@@ -147,26 +147,91 @@
     <main class="container">
       <!-- Top Navigation Tabs -->
       <nav class="tabs" id="workspace-tabs" aria-label="Workspace sections">
-        <button type="button" class="tab-btn active" data-view="library">
+        <button type="button" class="tab-btn active" data-view="dashboard">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span>Home</span>
+        </button>
+        <button type="button" class="tab-btn" data-view="library">
           <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-          <span>Reviewer Vault &amp; Library</span>
+          <span>Reviewers</span>
+        </button>
+        <button type="button" class="tab-btn" data-view="leaderboard">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+          <span>Leaderboard</span>
+        </button>
+        <button type="button" class="tab-btn" data-view="sections">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Sections</span>
         </button>
         <button type="button" class="tab-btn" data-view="creator">
           <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-          <span>Create Reviewer</span>
+          <span>+ Create</span>
         </button>
         <button type="button" class="tab-btn hidden" id="nav-admin-btn" data-view="admin">
           <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <span>Admin Moderation</span>
+          <span>Admin</span>
         </button>
       </nav>
 
+      <!-- Global Section Context Bar -->
+      <div id="section-context-bar" class="section-context-bar" aria-label="Active section context">
+        <div class="section-context-picker">
+          <label for="active-section-select" class="section-context-label">Active Section</label>
+          <select id="active-section-select" aria-label="Active Section">
+            <option value="all">All My Sections</option>
+          </select>
+        </div>
+        <div class="section-context-actions">
+          <button type="button" id="btn-open-join-section" class="btn-gold btn-sm">+ Join Section</button>
+          <button type="button" id="btn-open-create-section" class="btn-secondary btn-sm hidden">+ New Section</button>
+        </div>
+      </div>
+
+      <!-- VIEW 0: HOME DASHBOARD -->
+      <section id="view-dashboard">
+        <div id="dashboard-announcements" class="dashboard-announcements" aria-label="Section announcements"></div>
+
+        <div id="dashboard-officer-banner" class="alert alert-gold dashboard-officer-banner hidden">
+          <span id="dashboard-officer-text"></span>
+          <button type="button" id="btn-dash-open-reports" class="btn-gold btn-sm">Review Reports</button>
+        </div>
+
+        <div id="dashboard-stats" class="stats-grid dashboard-stats" aria-label="Study overview"></div>
+
+        <div class="dashboard-split">
+          <div class="dashboard-main">
+            <h2 class="dashboard-section-heading">Continue Studying &amp; Recommended</h2>
+            <div id="dashboard-continue-grid" class="grid"></div>
+            <div id="dashboard-empty-cta" class="card empty-state hidden">
+              <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <h3>Start Your Study Hub</h3>
+              <p>Join a class section using an invite code or forge your own exam reviewer to track mastery and streaks.</p>
+              <div class="empty-cta-actions">
+                <button type="button" class="btn-gold btn-sm" data-dash-cta="join">+ Join Section</button>
+                <button type="button" class="btn-primary btn-sm" data-dash-cta="create">+ Create Reviewer</button>
+              </div>
+            </div>
+          </div>
+
+          <aside class="dashboard-sidebar">
+            <div id="dashboard-leaderboard-card" class="card dashboard-leaderboard-card">
+              <div class="dashboard-lb-header">
+                <h3 class="section-title">Section Top Reviewers</h3>
+              </div>
+              <div id="dashboard-leaderboard-preview" class="dashboard-leaderboard-preview"></div>
+              <button type="button" id="btn-dash-full-leaderboard" class="btn-secondary btn-sm btn-block">View Full Leaderboard →</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
       <!-- VIEW A: LIBRARY & DISTRIBUTED VAULT -->
-      <section id="view-library">
+      <section id="view-library" class="hidden">
         <div id="library-stats" class="stats-grid library-stats" aria-label="Library overview"></div>
 
         <div class="library-toolbar">
           <div class="library-filters segmented-group">
+            <button type="button" id="filter-section" class="btn-primary btn-sm">Section Reviewers</button>
             <button type="button" id="filter-distributed" class="btn-gold btn-sm">Admin Distributed Vault</button>
             <button type="button" id="filter-mine" class="btn-secondary btn-sm">My Personal Library</button>
           </div>
@@ -186,11 +251,154 @@
           </div>
         </div>
 
+        <div class="library-subfilters">
+          <div id="subject-chips" class="chip-bar" aria-label="Filter by subject"></div>
+          <div class="category-select-wrap">
+            <select id="category-filter" aria-label="Filter by exam period">
+              <option value="all">All Periods</option>
+              <option value="Prelim">Prelim</option>
+              <option value="Midterm">Midterm</option>
+              <option value="Finals">Finals</option>
+              <option value="Quiz">Quiz</option>
+              <option value="Practice">Practice</option>
+              <option value="General">General</option>
+            </select>
+          </div>
+        </div>
+
         <div id="library-empty" class="card empty-state hidden">
           <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           <p>No reviewers found in this section.</p>
         </div>
         <div id="library-grid" class="grid"></div>
+      </section>
+
+      <!-- VIEW L: SECTION LEADERBOARD -->
+      <section id="view-leaderboard" class="hidden">
+        <div class="card leaderboard-header-card">
+          <div id="leaderboard-section-header" class="leaderboard-section-header">
+            <h2 class="section-title title-gold">Section Leaderboard</h2>
+            <p class="section-subtitle">Track weekly XP, questions practiced, mastery, and active streaks within your section.</p>
+          </div>
+
+          <div class="leaderboard-controls">
+            <div id="leaderboard-period-group" class="segmented-group" role="group" aria-label="Leaderboard period">
+              <button type="button" class="btn-primary btn-sm" data-lb-period="week">This Week</button>
+              <button type="button" class="btn-secondary btn-sm" data-lb-period="month">This Month</button>
+              <button type="button" class="btn-secondary btn-sm" data-lb-period="all">All Time</button>
+            </div>
+
+            <div id="leaderboard-sort-group" class="segmented-group" role="group" aria-label="Leaderboard sort metric">
+              <button type="button" class="btn-gold btn-sm" data-lb-sort="xp">XP</button>
+              <button type="button" class="btn-secondary btn-sm" data-lb-sort="questions">Questions</button>
+              <button type="button" class="btn-secondary btn-sm" data-lb-sort="mastery">Mastery</button>
+              <button type="button" class="btn-secondary btn-sm" data-lb-sort="streak">Streak</button>
+            </div>
+
+            <label id="leaderboard-privacy-wrap" class="checkbox-row lb-privacy-toggle">
+              <input type="checkbox" id="chk-lb-privacy" checked />
+              <span>Show my name on leaderboard</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="leaderboard-my-rank" class="hidden"></div>
+
+        <div id="leaderboard-empty" class="card empty-state hidden">
+          <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+          <p>Join a section to compete on section leaderboards.</p>
+        </div>
+
+        <div id="leaderboard-list" class="leaderboard-list"></div>
+      </section>
+
+      <!-- VIEW S: MY SECTIONS & STUDY GROUPS -->
+      <section id="view-sections" class="hidden">
+        <div class="card sections-header-card">
+          <div>
+            <h2 class="section-title">My Sections &amp; Study Groups</h2>
+            <p class="section-subtitle">
+              Join class sections with an invite code, manage officers and members, and resolve reported question issues.
+            </p>
+          </div>
+        </div>
+
+        <div id="sections-pending-banner" class="alert alert-gold hidden"></div>
+
+        <div id="sections-list-grid" class="grid"></div>
+
+        <div id="sections-empty" class="card empty-state hidden">
+          <svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <p>You haven't joined any sections yet. Use an invite code or create a section to get started.</p>
+        </div>
+
+        <div id="section-manage-panel" class="card section-manage-panel hidden">
+          <div class="section-manage-header">
+            <h2 id="section-manage-title" class="section-title title-gold">Manage Section</h2>
+            <button type="button" id="btn-close-section-manage" class="btn-secondary btn-sm">← Back to Sections</button>
+          </div>
+
+          <div class="invite-code-bar">
+            <span class="invite-code-label">Section Invite Code:</span>
+            <code id="sec-invite-code-display" class="invite-code-pill"></code>
+            <div class="invite-code-actions">
+              <button type="button" id="btn-copy-invite" class="btn-gold btn-sm">Copy Code</button>
+              <button type="button" id="btn-rotate-invite" class="btn-secondary btn-sm">Rotate Code</button>
+            </div>
+          </div>
+
+          <form id="section-settings-form" class="section-settings-form">
+            <div class="section-settings-grid">
+              <div class="form-group">
+                <label for="sec-edit-name">Section Name</label>
+                <input type="text" id="sec-edit-name" maxlength="80" required />
+              </div>
+              <div class="form-group">
+                <label for="sec-edit-school">School / Program</label>
+                <input type="text" id="sec-edit-school" maxlength="100" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="sec-edit-desc">Description</label>
+              <textarea id="sec-edit-desc" rows="2" maxlength="300" placeholder="Brief description of this class or study group..."></textarea>
+            </div>
+            <div class="form-group">
+              <label for="sec-edit-announcement">Pinned Section Announcement</label>
+              <textarea id="sec-edit-announcement" rows="2" maxlength="500" placeholder="Pin exam dates, reminders, or announcements to the Home dashboard..."></textarea>
+            </div>
+            <div class="checkbox-row">
+              <input type="checkbox" id="chk-sec-require-approval" />
+              <label for="chk-sec-require-approval">Require officer approval before new joiners access section reviewers</label>
+            </div>
+            <div class="section-settings-actions">
+              <button type="submit" id="btn-save-section-settings" class="btn-primary btn-sm">Save Settings</button>
+              <button type="button" id="btn-delete-section" class="btn-danger btn-sm">Delete Section</button>
+            </div>
+          </form>
+
+          <div class="section-manage-subsection">
+            <h3 class="dashboard-section-heading">Section Members</h3>
+            <div class="table-shell">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Member</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Activity</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="section-members-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="section-manage-subsection">
+            <h3 class="dashboard-section-heading">Reported Question Issues</h3>
+            <div id="section-reports-list" class="section-reports-list"></div>
+          </div>
+        </div>
       </section>
 
       <!-- VIEW B: DUAL CREATOR (MANUAL + AUTOMATIC AI) -->
@@ -232,6 +440,28 @@
               <label for="rev-subject">Subject / Course Code</label>
               <input type="text" id="rev-subject" placeholder="e.g., Application Development" />
             </div>
+            <div class="form-group">
+              <label for="rev-section">Publish To</label>
+              <select id="rev-section">
+                <option value="">My Personal Library</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="rev-category">Exam Period</label>
+              <select id="rev-category">
+                <option value="General">General</option>
+                <option value="Prelim">Prelim</option>
+                <option value="Midterm">Midterm</option>
+                <option value="Finals">Finals</option>
+                <option value="Quiz">Quiz</option>
+                <option value="Practice">Practice</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="creator-pin-wrap" class="checkbox-row hidden">
+            <input type="checkbox" id="chk-pin-reviewer" />
+            <label for="chk-pin-reviewer">Pin this reviewer to the top of the Section Dashboard</label>
           </div>
 
           <!-- Admin-Only Distribution Password Controls -->
@@ -362,6 +592,29 @@
             </table>
           </div>
         </div>
+
+        <div id="admin-platform-settings" class="card admin-card admin-platform-settings">
+          <div>
+            <h2 class="section-title title-gold">Platform Settings &amp; Sections Overview</h2>
+            <p class="section-subtitle">
+              Control student section creation limits and inspect all active class sections platform-wide.
+            </p>
+          </div>
+
+          <div class="admin-settings-controls">
+            <div class="checkbox-row">
+              <input type="checkbox" id="chk-allow-user-sections" checked />
+              <label for="chk-allow-user-sections">Allow students to create their own sections</label>
+            </div>
+            <div class="form-group admin-max-sections-group">
+              <label for="input-max-sections-per-user">Max Sections Per User</label>
+              <input type="number" id="input-max-sections-per-user" min="1" max="50" value="5" />
+            </div>
+            <button type="button" id="btn-save-platform-settings" class="btn-primary btn-sm">Save Platform Settings</button>
+          </div>
+
+          <div id="admin-sections-summary" class="admin-sections-summary"></div>
+        </div>
       </section>
 
       <!-- VIEW D: INTERACTIVE QUIZ PLAYER -->
@@ -402,7 +655,14 @@
 
               <div class="quiz-control-group quiz-toggles" role="group" aria-label="Study options">
                 <button type="button" id="btn-study-mode" class="btn-secondary btn-sm">Study Mode: OFF</button>
+                <button type="button" id="btn-mode-exam" class="btn-secondary btn-sm">Exam Sim: OFF</button>
                 <button type="button" id="btn-auto-next" class="btn-secondary btn-sm">Auto-Next: OFF</button>
+                <select id="quiz-sprint-select" class="quiz-sprint-select" aria-label="Practice session size">
+                  <option value="0">All Questions</option>
+                  <option value="10">Quick 10</option>
+                  <option value="20">Sprint 20</option>
+                  <option value="weakest">Weakest Questions</option>
+                </select>
                 <button type="button" id="btn-review-flagged" class="btn-gold btn-sm hidden">Review Flagged (0)</button>
               </div>
 
@@ -447,6 +707,10 @@
         </div>
 
         <div id="quiz-body" class="quiz-measure"></div>
+
+        <div id="quiz-exam-submit-bar" class="quiz-exam-submit-bar quiz-measure hidden">
+          <button type="button" id="btn-submit-exam" class="btn-primary">Submit Exam &amp; Grade</button>
+        </div>
 
         <div id="quiz-nav-footer" class="quiz-nav-footer quiz-measure">
           <button type="button" id="btn-prev-q" class="btn-secondary">
@@ -559,6 +823,100 @@
         <div class="modal-actions">
           <button type="button" id="btn-cancel-password" class="btn-secondary btn-sm">Cancel</button>
           <button type="submit" id="btn-submit-password" class="btn-primary btn-sm">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 6. JOIN SECTION MODAL ==================== -->
+  <div id="join-section-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-admin modal-badge">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+        <span>Section Access</span>
+      </span>
+      <h3 class="modal-title">Join a Class Section</h3>
+      <p class="modal-desc">
+        Enter the invite code shared by your class officer or instructor to unlock section reviewers and leaderboards.
+      </p>
+      <div id="join-section-error" class="alert alert-error hidden"></div>
+      <form id="join-section-form">
+        <div class="form-group">
+          <label for="join-invite-code">Invite Code</label>
+          <input type="text" id="join-invite-code" placeholder="e.g., 3B-7K4M" autocomplete="off" required />
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-join-section" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" id="btn-submit-join-section" class="btn-gold btn-sm">Join Section</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 7. CREATE SECTION MODAL ==================== -->
+  <div id="create-section-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-user modal-badge">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+        <span>New Study Space</span>
+      </span>
+      <h3 class="modal-title">Create a Section</h3>
+      <p class="modal-desc">
+        Create a dedicated space for your class or study group. You will automatically become the Section Officer.
+      </p>
+      <div id="create-section-error" class="alert alert-error hidden"></div>
+      <form id="create-section-form">
+        <div class="form-group">
+          <label for="create-sec-name">Section Name</label>
+          <input type="text" id="create-sec-name" placeholder="e.g., BSIT 3B — Night Class" maxlength="80" required />
+        </div>
+        <div class="form-group">
+          <label for="create-sec-school">School / Program (Optional)</label>
+          <input type="text" id="create-sec-school" placeholder="e.g., College of Computer Studies" maxlength="100" />
+        </div>
+        <div class="form-group">
+          <label for="create-sec-desc">Description (Optional)</label>
+          <textarea id="create-sec-desc" rows="2" maxlength="300" placeholder="Shared exam reviewers for 2nd Semester..."></textarea>
+        </div>
+        <div class="form-group">
+          <label for="create-sec-code">Custom Invite Code (Optional)</label>
+          <input type="text" id="create-sec-code" placeholder="Leave blank to auto-generate (e.g., 3B-7K4M)" maxlength="24" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <div class="checkbox-row">
+            <input type="checkbox" id="chk-create-sec-approval" />
+            <label for="chk-create-sec-approval">Require officer approval before new joiners can access reviewers</label>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-create-section" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" id="btn-submit-create-section" class="btn-primary btn-sm">Create Section</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 8. REPORT QUESTION ISSUE MODAL ==================== -->
+  <div id="report-issue-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-locked modal-badge">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span>Question Quality Report</span>
+      </span>
+      <h3 class="modal-title">Report Question Issue</h3>
+      <p class="modal-desc">
+        Spotted a typo, missing choice, or wrong answer key? Let the reviewer author or section officer know.
+      </p>
+      <div id="report-issue-error" class="alert alert-error hidden"></div>
+      <div id="report-issue-context" class="report-issue-context"></div>
+      <form id="report-issue-form">
+        <div class="form-group">
+          <label for="report-issue-reason">What's wrong with this question?</label>
+          <textarea id="report-issue-reason" rows="3" minlength="3" maxlength="400" placeholder="e.g., Answer key should be B because..." required></textarea>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-report-issue" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" id="btn-submit-report-issue" class="btn-gold btn-sm">Submit Report</button>
         </div>
       </form>
     </div>

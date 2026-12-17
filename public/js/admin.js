@@ -2,6 +2,8 @@ import { api, escapeHtml, showToast } from './api.js';
 import { state } from './state.js';
 
 let cachedAdminUsers = [];
+let cachedAdminSections = [];
+let initialized = false;
 
 function renderAdminStats() {
   const statsEl = document.getElementById('admin-stats');
@@ -13,6 +15,7 @@ function renderAdminStats() {
   const distributedCount = Array.isArray(state.distributedReviewers) ? state.distributedReviewers.length : 0;
   const ownedSum = cachedAdminUsers.reduce((sum, u) => sum + (Number(u.ownedReviewers) || 0), 0);
   const totalReviewers = Math.max(ownedSum, distributedCount);
+  const totalSections = cachedAdminSections.length;
 
   statsEl.innerHTML = `
     <div class="stat-card">
@@ -35,7 +38,71 @@ function renderAdminStats() {
       <span class="stat-value" style="color:var(--doom-glow);">${totalReviewers}</span>
       <span class="stat-label">Total Reviewers</span>
     </div>
+    <div class="stat-card" style="border-top-color:var(--doom-glow);">
+      <span class="stat-value" style="color:var(--doom-glow);">${totalSections}</span>
+      <span class="stat-label">Sections</span>
+    </div>
   `;
+}
+
+function renderAdminPlatformSettings(settings) {
+  if (!settings || typeof settings !== 'object') return;
+  const allowChk = document.getElementById('chk-allow-user-sections');
+  const maxInput = document.getElementById('input-max-sections-per-user');
+
+  if (allowChk) {
+    allowChk.checked = settings.allowUserSectionCreation !== false;
+  }
+  if (maxInput) {
+    const val = Number.isInteger(settings.maxSectionsPerUser) ? settings.maxSectionsPerUser : 5;
+    maxInput.value = String(val);
+  }
+}
+
+function renderAdminSectionsSummary() {
+  const container = document.getElementById('admin-sections-summary');
+  if (!container) return;
+
+  const sections = Array.isArray(cachedAdminSections) ? cachedAdminSections : [];
+  if (sections.length === 0) {
+    container.innerHTML = `<p style="grid-column:1 / -1; color:var(--text-steel); font-size:0.88rem; padding:8px 0;">No sections created on the platform yet.</p>`;
+    return;
+  }
+
+  container.innerHTML = sections
+    .map(sec => {
+      const safeName = escapeHtml(sec.name);
+      const safeSchool = escapeHtml(sec.school || '—');
+      const safeCode = escapeHtml(sec.inviteCode || '—');
+      const members = Number(sec.memberCount) || 0;
+      const pending = Number(sec.pendingMemberCount) || 0;
+      const reviewers = Number(sec.reviewerCount) || 0;
+      const creatorLabel = sec.creatorDisplayName
+        ? (sec.creatorUsername && sec.creatorDisplayName !== sec.creatorUsername
+            ? `${sec.creatorDisplayName} (@${sec.creatorUsername})`
+            : sec.creatorDisplayName)
+        : (sec.creatorUsername ? `@${sec.creatorUsername}` : 'System');
+
+      return `
+        <div class="card section-card" style="padding:14px 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <div style="min-width:0;">
+              <div style="font-weight:700; color:var(--text-silver); font-size:0.96rem;">${safeName}</div>
+              <div style="font-size:0.8rem; color:var(--text-steel);">${safeSchool}</div>
+            </div>
+            <span class="invite-code-pill" style="padding:3px 8px; font-size:0.78rem;">${safeCode}</span>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; font-size:0.8rem; color:var(--text-steel);">
+            <span class="badge badge-user">${members} Member${members === 1 ? '' : 's'}${pending > 0 ? ` (+${pending} pending)` : ''}</span>
+            <span class="badge badge-private">${reviewers} Reviewer${reviewers === 1 ? '' : 's'}</span>
+          </div>
+          <div style="font-size:0.78rem; color:var(--text-muted); margin-top:8px;">
+            Created by ${escapeHtml(creatorLabel)}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
 }
 
 function renderAdminUsers() {
@@ -111,10 +178,24 @@ function renderAdminUsers() {
 export async function loadAdminUsers() {
   if (state.currentUser?.role !== 'admin') return;
   try {
-    const data = await api('/api/admin/users');
-    cachedAdminUsers = data.users || [];
+    const [usersRes, settingsRes, sectionsRes] = await Promise.all([
+      api('/api/admin/users'),
+      api('/api/admin/settings').catch(() => null),
+      api('/api/admin/sections').catch(() => null)
+    ]);
+
+    cachedAdminUsers = usersRes.users || [];
+    if (settingsRes && settingsRes.settings) {
+      state.settings = settingsRes.settings;
+      renderAdminPlatformSettings(settingsRes.settings);
+    }
+    if (sectionsRes && Array.isArray(sectionsRes.sections)) {
+      cachedAdminSections = sectionsRes.sections;
+    }
+
     renderAdminStats();
     renderAdminUsers();
+    renderAdminSectionsSummary();
   } catch (err) {
     console.error('Admin load error:', err);
     showToast(err.message || 'Failed to load admin accounts.', 'error');
@@ -122,15 +203,59 @@ export async function loadAdminUsers() {
 }
 
 export function initAdmin() {
+  if (initialized) return;
+  initialized = true;
+
   const searchInput = document.getElementById('admin-user-search');
   const statusFilter = document.getElementById('admin-status-filter');
   const backupBtn = document.getElementById('btn-admin-backup');
+  const saveSettingsBtn = document.getElementById('btn-save-platform-settings');
+  const usersTbody = document.getElementById('admin-users-tbody');
 
   if (searchInput) {
     searchInput.addEventListener('input', renderAdminUsers);
   }
   if (statusFilter) {
     statusFilter.addEventListener('change', renderAdminUsers);
+  }
+
+  if (saveSettingsBtn) {
+    saveSettingsBtn.addEventListener('click', async () => {
+      if (saveSettingsBtn.disabled) return;
+      const allowChk = document.getElementById('chk-allow-user-sections');
+      const maxInput = document.getElementById('input-max-sections-per-user');
+
+      const allowUserSectionCreation = allowChk ? Boolean(allowChk.checked) : true;
+      const rawMax = maxInput ? Number(maxInput.value) : 5;
+      if (!Number.isInteger(rawMax) || rawMax < 1 || rawMax > 50) {
+        showToast('Max sections per user must be a whole number between 1 and 50.', 'error');
+        return;
+      }
+
+      const origText = saveSettingsBtn.textContent;
+      saveSettingsBtn.disabled = true;
+      saveSettingsBtn.textContent = 'Saving...';
+
+      try {
+        const res = await api('/api/admin/settings', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            allowUserSectionCreation,
+            maxSectionsPerUser: rawMax
+          })
+        });
+        if (res.settings) {
+          state.settings = res.settings;
+          renderAdminPlatformSettings(res.settings);
+        }
+        showToast('Platform settings saved!', 'success');
+      } catch (err) {
+        showToast(err.message || 'Failed to save platform settings.', 'error');
+      } finally {
+        saveSettingsBtn.disabled = false;
+        saveSettingsBtn.textContent = origText;
+      }
+    });
   }
 
   if (backupBtn) {
@@ -165,32 +290,34 @@ export function initAdmin() {
     });
   }
 
-  document.getElementById('admin-users-tbody').addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-uact]');
-    if (!btn) return;
-    const { uact, id, val } = btn.dataset;
+  if (usersTbody) {
+    usersTbody.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-uact]');
+      if (!btn) return;
+      const { uact, id, val } = btn.dataset;
 
-    try {
-      if (uact === 'role') {
-        await api(`/api/admin/users/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ role: val })
-        });
-        showToast(`Account role updated to ${val}.`, 'success');
-      } else if (uact === 'status') {
-        await api(`/api/admin/users/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: val })
-        });
-        showToast(`Account status updated to ${val}.`, 'success');
-      } else if (uact === 'delete') {
-        if (!confirm('Delete this user account permanently? (Owned reviewers will be preserved.)')) return;
-        await api(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
-        showToast('User account deleted. Owned reviewers preserved.', 'success');
+      try {
+        if (uact === 'role') {
+          await api(`/api/admin/users/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ role: val })
+          });
+          showToast(`Account role updated to ${val}.`, 'success');
+        } else if (uact === 'status') {
+          await api(`/api/admin/users/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: val })
+          });
+          showToast(`Account status updated to ${val}.`, 'success');
+        } else if (uact === 'delete') {
+          if (!confirm('Delete this user account permanently? (Owned reviewers will be preserved.)')) return;
+          await api(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          showToast('User account deleted. Owned reviewers preserved.', 'success');
+        }
+        await loadAdminUsers();
+      } catch (err) {
+        showToast(err.message, 'error');
       }
-      await loadAdminUsers();
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-  });
+    });
+  }
 }

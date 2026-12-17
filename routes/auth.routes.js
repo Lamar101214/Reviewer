@@ -61,29 +61,43 @@ function regenerateSession(req, userId) {
 }
 
 router.get('/session', (req, res) => {
+  const db = loadDB();
+  const settings = {
+    allowUserSectionCreation: db.settings?.allowUserSectionCreation !== false,
+    maxSectionsPerUser: db.settings?.maxSectionsPerUser || 5
+  };
+
   if (!req.session || !req.session.userId) {
     return res.json({
       user: null,
-      hasServerGeminiKey: hasAnyServerAiKey()
+      hasServerGeminiKey: hasAnyServerAiKey(),
+      settings
     });
   }
-  const db = loadDB();
   const user = db.users.find(u => u.id === req.session.userId);
   if (!user || user.status !== 'approved') {
     req.session.userId = null;
     return res.json({
       user: null,
-      hasServerGeminiKey: hasAnyServerAiKey()
+      hasServerGeminiKey: hasAnyServerAiKey(),
+      settings
     });
   }
+  const isSectionOfficer =
+    user.role === 'admin' ||
+    (db.sectionMembers || []).some(
+      m => m.userId === user.id && m.status === 'approved' && m.role === 'officer'
+    );
   res.json({
     hasServerGeminiKey: hasAnyServerAiKey(),
+    settings,
     user: {
       id: user.id,
       username: user.username,
       displayName: user.displayName,
       role: user.role,
-      status: user.status
+      status: user.status,
+      isSectionOfficer
     }
   });
 });

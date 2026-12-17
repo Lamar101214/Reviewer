@@ -4,7 +4,10 @@ const { createClient } = require('@supabase/supabase-js');
 const config = require('../config/env');
 const { createSeedData } = require('./seed');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const DATA_DIR =
+  process.env.DATA_DIR && process.env.DATA_DIR.trim()
+    ? path.resolve(process.env.DATA_DIR.trim())
+    : path.join(__dirname, '..', 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 const hasSupabase = Boolean(
@@ -16,25 +19,74 @@ const supabase = hasSupabase
     })
   : null;
 
+const DEFAULT_SETTINGS = {
+  allowUserSectionCreation: true,
+  maxSectionsPerUser: 5
+};
+
 let memoryCache = null;
 let initPromise = null;
 let writeQueue = Promise.resolve();
 
+function isPlainObject(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function normalizeReviewer(reviewer) {
+  if (!isPlainObject(reviewer)) return reviewer;
+  return {
+    ...reviewer,
+    sectionId: reviewer.sectionId ?? null,
+    category:
+      typeof reviewer.category === 'string' && reviewer.category.trim()
+        ? reviewer.category
+        : 'General',
+    isPinned: Boolean(reviewer.isPinned)
+  };
+}
+
 function normalizeDB(parsed) {
-  const db = parsed && typeof parsed === 'object' ? parsed : createSeedData();
+  const source = isPlainObject(parsed) ? parsed : createSeedData();
+  const db = { ...source };
+
   if (!Array.isArray(db.users)) db.users = [];
-  if (!Array.isArray(db.reviewers)) db.reviewers = [];
-  if (!db.unlockedAccess || typeof db.unlockedAccess !== 'object' || Array.isArray(db.unlockedAccess)) {
-    db.unlockedAccess = {};
+  if (!Array.isArray(db.reviewers)) {
+    db.reviewers = [];
+  } else {
+    db.reviewers = db.reviewers.map(normalizeReviewer);
   }
-  if (!db.scores || typeof db.scores !== 'object' || Array.isArray(db.scores)) {
-    db.scores = {};
-  }
+  if (!isPlainObject(db.unlockedAccess)) db.unlockedAccess = {};
+  if (!isPlainObject(db.scores)) db.scores = {};
+
+  if (!Array.isArray(db.sections)) db.sections = [];
+  if (!Array.isArray(db.sectionMembers)) db.sectionMembers = [];
+  if (!Array.isArray(db.studyAttempts)) db.studyAttempts = [];
+  if (!isPlainObject(db.userStats)) db.userStats = {};
+  if (!Array.isArray(db.questionReports)) db.questionReports = [];
+
+  const rawSettings = isPlainObject(db.settings) ? db.settings : {};
+  const parsedMaxSections = Number(rawSettings.maxSectionsPerUser);
+  db.settings = {
+    ...DEFAULT_SETTINGS,
+    ...rawSettings,
+    allowUserSectionCreation:
+      typeof rawSettings.allowUserSectionCreation === 'boolean'
+        ? rawSettings.allowUserSectionCreation
+        : DEFAULT_SETTINGS.allowUserSectionCreation,
+    maxSectionsPerUser:
+      Number.isInteger(parsedMaxSections) && parsedMaxSections >= 1
+        ? parsedMaxSections
+        : DEFAULT_SETTINGS.maxSectionsPerUser
+  };
+
+  if (!isPlainObject(db.sessions)) db.sessions = {};
+
   return db;
 }
 
 function cloneDB(db) {
-  return normalizeDB(JSON.parse(JSON.stringify(normalizeDB(db))));
+  const source = isPlainObject(db) ? db : createSeedData();
+  return normalizeDB(JSON.parse(JSON.stringify(source)));
 }
 
 function writeLocalAtomic(normalized) {
@@ -199,4 +251,4 @@ async function updateDB(mutator) {
   });
 }
 
-module.exports = { initDB, loadDB, saveDB, updateDB };
+module.exports = { initDB, loadDB, saveDB, updateDB, normalizeDB, hasSupabase };

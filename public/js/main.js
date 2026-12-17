@@ -1,10 +1,28 @@
 import { api, showToast } from './api.js';
 import { state } from './state.js';
 import { initAuth } from './auth.js';
+import { initDashboard, refreshDashboard } from './dashboard.js';
+import { initSections, refreshSections, openSectionManager } from './sections.js';
+import { initLeaderboard, refreshLeaderboard } from './leaderboard.js';
 import { initLibrary, refreshLibrary } from './library.js';
-import { initCreator } from './creator.js';
+import { initCreator, syncCreatorSectionOptions } from './creator.js';
 import { initQuiz } from './quiz.js';
 import { initAdmin, loadAdminUsers } from './admin.js';
+
+const WORKSPACE_VIEWS = ['dashboard', 'library', 'leaderboard', 'sections', 'creator', 'admin'];
+const STORAGE_KEY_ACTIVE_SECTION = 'syntax3b_active_section';
+
+let currentWorkspaceView = 'dashboard';
+
+function writeStorage(key, value) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage quota or privacy-mode errors
+  }
+}
 
 function closeAllModals() {
   document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(modal => {
@@ -12,23 +30,120 @@ function closeAllModals() {
   });
 }
 
-function switchWorkspaceView(viewName) {
-  document.getElementById('view-quiz').classList.add('hidden');
-  document.getElementById('workspace-tabs').classList.remove('hidden');
+function syncSectionContextBar() {
+  const select = document.getElementById('active-section-select');
+  if (select) {
+    const sections = Array.isArray(state.sections) ? state.sections : [];
+    const expectedLen = sections.length + 1;
+    const needsRebuild =
+      select.options.length !== expectedLen ||
+      sections.some((sec, idx) => select.options[idx + 1]?.value !== sec.id);
 
-  ['library', 'creator', 'admin'].forEach(v => {
-    document.getElementById('view-' + v).classList.toggle('hidden', v !== viewName);
+    if (needsRebuild) {
+      select.innerHTML = '';
+      const allOpt = document.createElement('option');
+      allOpt.value = 'all';
+      allOpt.textContent = sections.length > 0 ? `All My Sections (${sections.length})` : 'All My Sections';
+      select.appendChild(allOpt);
+
+      sections.forEach(sec => {
+        const opt = document.createElement('option');
+        opt.value = sec.id;
+        opt.textContent = sec.school ? `${sec.name} — ${sec.school}` : sec.name;
+        select.appendChild(opt);
+      });
+    }
+
+    const validActive =
+      state.activeSectionId === 'all' ||
+      sections.some(sec => sec.id === state.activeSectionId);
+    if (!validActive) {
+      state.activeSectionId = 'all';
+      writeStorage(STORAGE_KEY_ACTIVE_SECTION, 'all');
+    }
+    select.value = state.activeSectionId || 'all';
+  }
+
+  const createBtn = document.getElementById('btn-open-create-section');
+  if (createBtn) {
+    createBtn.classList.toggle('hidden', !state.canCreateSection);
+  }
+}
+
+function hideWorkspaceForQuiz() {
+  const tabs = document.getElementById('workspace-tabs');
+  if (tabs) tabs.classList.add('hidden');
+
+  const sectionBar = document.getElementById('section-context-bar');
+  if (sectionBar) sectionBar.classList.add('hidden');
+
+  WORKSPACE_VIEWS.forEach(v => {
+    const viewEl = document.getElementById('view-' + v);
+    if (viewEl) viewEl.classList.add('hidden');
+  });
+}
+
+function switchWorkspaceView(viewName, options = {}) {
+  const targetView = WORKSPACE_VIEWS.includes(viewName) ? viewName : 'dashboard';
+  const { skipRefresh = false, manageSectionId = null } = options || {};
+  currentWorkspaceView = targetView;
+
+  const viewQuiz = document.getElementById('view-quiz');
+  if (viewQuiz) viewQuiz.classList.add('hidden');
+
+  const tabs = document.getElementById('workspace-tabs');
+  if (tabs) tabs.classList.remove('hidden');
+
+  const sectionBar = document.getElementById('section-context-bar');
+  if (sectionBar) sectionBar.classList.remove('hidden');
+
+  WORKSPACE_VIEWS.forEach(v => {
+    const viewEl = document.getElementById('view-' + v);
+    if (viewEl) viewEl.classList.toggle('hidden', v !== targetView);
   });
 
   document.querySelectorAll('#workspace-tabs .tab-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.view === viewName);
+    btn.classList.toggle('active', btn.dataset.view === targetView);
   });
 
-  if (viewName === 'admin') {
-    loadAdminUsers();
+  if (!skipRefresh) {
+    if (targetView === 'dashboard') {
+      refreshDashboard();
+    } else if (targetView === 'library') {
+      refreshLibrary();
+    } else if (targetView === 'leaderboard') {
+      refreshLeaderboard();
+    } else if (targetView === 'sections') {
+      if (manageSectionId) {
+        Promise.resolve(refreshSections()).then(() => openSectionManager(manageSectionId));
+      } else {
+        refreshSections();
+      }
+    } else if (targetView === 'creator') {
+      syncCreatorSectionOptions();
+    } else if (targetView === 'admin') {
+      loadAdminUsers();
+    }
   }
 
   window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+async function handleSectionDataChanged() {
+  syncSectionContextBar();
+  try {
+    syncCreatorSectionOptions();
+  } catch {
+    // Ignore if creator view DOM is not ready
+  }
+
+  const tasks = [refreshLibrary()];
+  if (currentWorkspaceView === 'dashboard') {
+    tasks.push(refreshDashboard());
+  } else if (currentWorkspaceView === 'leaderboard') {
+    tasks.push(refreshLeaderboard());
+  }
+  await Promise.all(tasks);
 }
 
 async function enterWorkspace() {
@@ -54,16 +169,57 @@ async function enterWorkspace() {
     keyInput.value = savedKey;
   }
 
-  await refreshLibrary();
+  await refreshSections();
+  syncSectionContextBar();
+  try {
+    syncCreatorSectionOptions();
+  } catch {
+    // Ignore if creator options are not ready
+  }
+
+  switchWorkspaceView('dashboard', { skipRefresh: true });
+  await Promise.all([refreshDashboard(), refreshLibrary()]);
   if (isAdmin) await loadAdminUsers();
 }
 
 async function bootstrap() {
   initAuth(enterWorkspace);
+  initDashboard(switchWorkspaceView);
+  initSections(handleSectionDataChanged, switchWorkspaceView);
+  initLeaderboard(switchWorkspaceView);
   initLibrary();
   initCreator(switchWorkspaceView);
   initQuiz(switchWorkspaceView);
   initAdmin();
+
+  // Keep workspace tabs, section context bar, and all views hidden whenever Quiz Player opens
+  const viewQuiz = document.getElementById('view-quiz');
+  if (viewQuiz && typeof MutationObserver !== 'undefined') {
+    const quizObserver = new MutationObserver(() => {
+      if (!viewQuiz.classList.contains('hidden')) {
+        hideWorkspaceForQuiz();
+      }
+    });
+    quizObserver.observe(viewQuiz, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  // Global active section context selector
+  const sectionSelect = document.getElementById('active-section-select');
+  if (sectionSelect) {
+    sectionSelect.addEventListener('change', () => {
+      const nextSectionId = sectionSelect.value || 'all';
+      state.activeSectionId = nextSectionId;
+      writeStorage(STORAGE_KEY_ACTIVE_SECTION, nextSectionId);
+
+      if (currentWorkspaceView === 'dashboard') {
+        refreshDashboard();
+      } else if (currentWorkspaceView === 'library') {
+        refreshLibrary();
+      } else if (currentWorkspaceView === 'leaderboard') {
+        refreshLeaderboard();
+      }
+    });
+  }
 
   // Global modal UX: Escape key or direct click on backdrop closes open modals
   document.addEventListener('keydown', (e) => {
@@ -86,6 +242,9 @@ async function bootstrap() {
 
     state.currentUser = null;
     state.editingReviewerId = null;
+    state.sections = [];
+    state.pendingSections = [];
+    state.dashboardData = null;
     closeAllModals();
     if (appView) appView.classList.add('hidden');
     if (landingView) landingView.classList.remove('hidden');
@@ -115,6 +274,9 @@ async function bootstrap() {
   try {
     const session = await api('/api/session');
     state.hasServerGeminiKey = Boolean(session.hasServerGeminiKey);
+    if (session.settings && typeof session.settings === 'object') {
+      state.settings = { ...state.settings, ...session.settings };
+    }
     if (session.user) {
       state.currentUser = session.user;
       await enterWorkspace();

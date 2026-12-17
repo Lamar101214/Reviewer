@@ -33,4 +33,82 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-module.exports = { requireAuth, requireAdmin };
+function getSectionMembership(db, userId, sectionId) {
+  if (!db || !userId || !sectionId || !Array.isArray(db.sectionMembers)) {
+    return null;
+  }
+  return (
+    db.sectionMembers.find((m) => m && m.sectionId === sectionId && m.userId === userId) || null
+  );
+}
+
+function isSectionMember(db, user, sectionId) {
+  if (!user || !sectionId) return false;
+  if (user.role === 'admin') return true;
+  const membership = getSectionMembership(db, user.id, sectionId);
+  return Boolean(membership && membership.status === 'approved');
+}
+
+function isSectionOfficer(db, user, sectionId) {
+  if (!user || !sectionId) return false;
+  if (user.role === 'admin') return true;
+  const membership = getSectionMembership(db, user.id, sectionId);
+  return Boolean(membership && membership.status === 'approved' && membership.role === 'officer');
+}
+
+function getUserSectionIds(db, user) {
+  if (!user || !db) return [];
+  if (user.role === 'admin') {
+    return (db.sections || []).map((s) => s.id);
+  }
+  return (db.sectionMembers || [])
+    .filter((m) => m && m.userId === user.id && m.status === 'approved')
+    .map((m) => m.sectionId);
+}
+
+function requireSectionAccess(req, res, next) {
+  if (!req.currentUser) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+  }
+  const sectionId = req.params.id || req.params.sectionId;
+  const db = loadDB();
+  const section = (db.sections || []).find((s) => s && s.id === sectionId);
+  if (!section) {
+    return res.status(404).json({ error: 'Section not found.' });
+  }
+  if (!isSectionMember(db, req.currentUser, sectionId)) {
+    return res.status(403).json({ error: 'Forbidden: You are not an approved member of this section.' });
+  }
+  req.section = section;
+  next();
+}
+
+function requireSectionOfficer(req, res, next) {
+  if (!req.currentUser) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+  }
+  const sectionId = req.params.id || req.params.sectionId;
+  const db = loadDB();
+  const section = (db.sections || []).find((s) => s && s.id === sectionId);
+  if (!section) {
+    return res.status(404).json({ error: 'Section not found.' });
+  }
+  if (!isSectionOfficer(db, req.currentUser, sectionId)) {
+    return res
+      .status(403)
+      .json({ error: 'Forbidden: Section Officer or Platform Admin privileges required.' });
+  }
+  req.section = section;
+  next();
+}
+
+module.exports = {
+  requireAuth,
+  requireAdmin,
+  getSectionMembership,
+  isSectionMember,
+  isSectionOfficer,
+  getUserSectionIds,
+  requireSectionAccess,
+  requireSectionOfficer
+};

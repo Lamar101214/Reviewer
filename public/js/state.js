@@ -36,5 +36,20 @@ export const state = {
   retryMissedOnly: false,
   reviewFlaggedOnly: false,
   quizStartedAt: null,
-  quizElapsedSec: 0
+  quizElapsedSec: 0,
+  settings: { allowUserSectionCreation: true, maxSectionsPerUser: 5 },
+  sections: [],
+  pendingSections: [],
+  canCreateSection: true,
+  activeSectionId: readStorage('syntax3b_active_section', 'all'),
+  sectionReviewers: [],
+  subjects: [],
+  activeSubject: 'all',
+  activeCategory: 'all',
+  dashboardData: null,
+  leaderboardPeriod: 'week',
+  leaderboardSort: 'xp',
+  quizPracticeMode: 'study',
+  examSubmitted: false,
+  quizSprintSize: 0
 };

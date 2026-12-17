@@ -2,7 +2,8 @@ const express = require('express');
 const session = require('express-session');
 const path = require('path');
 const config = require('./config/env');
-const { initDB } = require('./storage/db');
+const { initDB, hasSupabase } = require('./storage/db');
+const { AppSessionStore } = require('./middleware/sessionStore');
 const { createRateLimiter } = require('./middleware/rateLimit');
 
 const app = express();
@@ -18,9 +19,10 @@ app.use((req, res, next) => {
   next();
 });
 
-// Session Middleware
+// Session Middleware (persistent zero-dependency store backed by storage/db.js)
 app.use(session({
   name: 'syntax_error_3b_sid',
+  store: new AppSessionStore(),
   secret: config.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
@@ -54,19 +56,19 @@ app.use(express.json({ limit: '2mb' }));
 
 // Public Health Check endpoint (no auth required; never exposes secrets, URLs, or passwords)
 app.get('/api/health', (req, res) => {
-  const usesSupabase = Boolean(
-    /^https?:\/\//i.test(config.SUPABASE_URL || '') && config.SUPABASE_SERVICE_ROLE_KEY
-  );
   res.status(200).json({
     ok: true,
-    storage: usesSupabase ? 'supabase' : 'local',
+    storage: hasSupabase ? 'supabase' : 'local',
     uptimeSeconds: Math.floor(process.uptime())
   });
 });
 
 // Modular API Routes
 app.use('/api', require('./routes/auth.routes'));
+app.use('/api/sections', require('./routes/sections.routes'));
+app.use('/api/dashboard', require('./routes/dashboard.routes'));
 app.use('/api/reviewers', require('./routes/reviewers.routes'));
+app.use('/api/reports', require('./routes/reports.routes'));
 app.use('/api/admin', require('./routes/admin.routes'));
 
 // Return JSON 404 for unknown API endpoints before static/SPA fallback
@@ -75,8 +77,22 @@ app.all('/api/*', (req, res) => {
 });
 
 // Static Frontend (ES Modules & Doctor Doom CSS)
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(
+  express.static(path.join(__dirname, 'public'), {
+    etag: true,
+    maxAge: 0,
+    setHeaders: (res, filePath) => {
+      const ext = path.extname(filePath).toLowerCase();
+      if (ext === '.html' || ext === '.js' || ext === '.css') {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else if (/\.(svg|png|jpe?g|gif|webp|ico)$/i.test(ext)) {
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+      }
+    }
+  })
+);
 app.get('*', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
