@@ -4,7 +4,8 @@ const {
   requireAuth,
   getSectionMembership,
   isSectionMember,
-  isSectionOfficer
+  isSectionOfficer,
+  canPostInSection
 } = require('../middleware/auth');
 const sectionsRouter = require('./sections.routes');
 
@@ -12,14 +13,57 @@ const router = express.Router();
 
 const { computeSectionLeaderboard, getEffectiveStreakDays } = sectionsRouter;
 
+const QUESTION_TYPES = ['mcq', 'true_false', 'identification', 'matching'];
+
+function isSectionCreator(db, user, sectionId) {
+  if (!db || !user || !sectionId || !Array.isArray(db.sections)) return false;
+  const sec = db.sections.find((s) => s && s.id === sectionId);
+  return Boolean(sec && sec.createdBy === user.id);
+}
+
+function resolveOwnerRole(db, reviewer, usersById = null) {
+  const owner = usersById
+    ? usersById.get(reviewer.ownerId)
+    : (db.users || []).find((u) => u && u.id === reviewer.ownerId);
+
+  if (owner && owner.role === 'admin') {
+    return { ownerRole: 'admin', creatorLabel: 'Admin' };
+  }
+  if (
+    reviewer.sectionId &&
+    isSectionOfficer(db, owner || { id: reviewer.ownerId, role: 'user' }, reviewer.sectionId)
+  ) {
+    return { ownerRole: 'officer', creatorLabel: 'Officer' };
+  }
+  return { ownerRole: 'user', creatorLabel: 'Student' };
+}
+
+function getReviewerQuestionTypes(reviewer) {
+  const qs = Array.isArray(reviewer && reviewer.questions) ? reviewer.questions : [];
+  if (qs.length === 0) return [];
+  const seen = new Set();
+  for (const q of qs) {
+    const t =
+      q && typeof q.type === 'string' && QUESTION_TYPES.includes(q.type.trim().toLowerCase())
+        ? q.type.trim().toLowerCase()
+        : 'mcq';
+    seen.add(t);
+  }
+  return Array.from(seen);
+}
+
 function canAccessReviewerContent(db, user, reviewer) {
   if (!user || !reviewer) return false;
-  if (user.role === 'admin') return true;
   if (reviewer.ownerId === user.id) return true;
 
   if (reviewer.sectionId) {
     if (!isSectionMember(db, user, reviewer.sectionId)) return false;
-    if (isSectionOfficer(db, user, reviewer.sectionId)) return true;
+    const isOfficerOrAdmin =
+      user.role === 'admin' ||
+      isSectionOfficer(db, user, reviewer.sectionId) ||
+      isSectionCreator(db, user, reviewer.sectionId);
+    if (reviewer.isHidden) return isOfficerOrAdmin;
+    if (isOfficerOrAdmin) return true;
     if (reviewer.distributionPasswordHash) {
       const userUnlocks = db.unlockedAccess?.[user.id] || {};
       return Boolean(userUnlocks[reviewer.id]);
@@ -27,46 +71,114 @@ function canAccessReviewerContent(db, user, reviewer) {
     return true;
   }
 
-  if (!reviewer.isDistributed) return false;
-  const userUnlocks = db.unlockedAccess?.[user.id] || {};
-  return Boolean(userUnlocks[reviewer.id]);
+  if (reviewer.isHidden) {
+    return Boolean(reviewer.isDistributed && user.role === 'admin');
+  }
+
+  if (reviewer.isDistributed) {
+    if (user.role === 'admin') return true;
+    const userUnlocks = db.unlockedAccess?.[user.id] || {};
+    return Boolean(userUnlocks[reviewer.id]);
+  }
+
+  const vis = reviewer.visibility || 'private';
+  if (vis === 'public') return true;
+  if (vis === 'code') {
+    if (user.role === 'admin') return true;
+    const userUnlocks = db.unlockedAccess?.[user.id] || {};
+    return Boolean(userUnlocks[reviewer.id]);
+  }
+
+  return false;
 }
 
-function isReviewerVisibleToUser(db, user, reviewer) {
+function isReviewerVisibleOnDashboard(db, user, reviewer, startedReviewerIds = null) {
   if (!user || !reviewer) return false;
-  if (user.role === 'admin') return true;
+
+  if (reviewer.isHidden) {
+    if (reviewer.ownerId === user.id) return true;
+    if (reviewer.sectionId) {
+      return (
+        user.role === 'admin' ||
+        isSectionOfficer(db, user, reviewer.sectionId) ||
+        isSectionCreator(db, user, reviewer.sectionId)
+      );
+    }
+    return Boolean(reviewer.isDistributed && user.role === 'admin');
+  }
+
   if (reviewer.ownerId === user.id) return true;
+
   if (reviewer.sectionId) {
     return isSectionMember(db, user, reviewer.sectionId);
   }
-  return Boolean(reviewer.isDistributed);
+
+  if (reviewer.isDistributed) {
+    return true;
+  }
+
+  const vis = reviewer.visibility || 'private';
+  if (vis === 'code') {
+    const userUnlocks = db.unlockedAccess?.[user.id] || {};
+    return Boolean(userUnlocks[reviewer.id]);
+  }
+  if (vis === 'public') {
+    const hasScore = Boolean(db.scores?.[user.id]?.[reviewer.id]);
+    const hasAttempt = Boolean(startedReviewerIds && startedReviewerIds.has(reviewer.id));
+    return hasScore || hasAttempt;
+  }
+
+  // Strictly never show another user's private personal reviewer on Home Dashboard (even to Platform Admins)
+  return false;
 }
 
-function formatDashboardReviewerSummary(db, user, reviewer, sectionsById, attemptStatsByReviewer) {
+function formatDashboardReviewerSummary(
+  db,
+  user,
+  reviewer,
+  sectionsById,
+  attemptStatsByReviewer,
+  usersById = null
+) {
   const unlocked = canAccessReviewerContent(db, user, reviewer);
   const userScores = db.scores?.[user.id] || {};
   const bestScore = userScores[reviewer.id] || null;
   const section = reviewer.sectionId ? sectionsById.get(reviewer.sectionId) || null : null;
   const attStat = attemptStatsByReviewer.get(reviewer.id) || { count: 0, lastAt: null };
+  const { ownerRole, creatorLabel } = resolveOwnerRole(db, reviewer, usersById);
+  const category = reviewer.category || 'General';
+  const assessmentType =
+    reviewer.assessmentType ||
+    (category === 'Quiz' ? 'Quiz' : category === 'Practice' ? 'Practice' : 'Exam');
+  const visibility =
+    reviewer.visibility || (!reviewer.sectionId && reviewer.isDistributed ? 'code' : 'private');
+  const canEdit =
+    user.role === 'admin' ||
+    reviewer.ownerId === user.id ||
+    (reviewer.sectionId ? isSectionOfficer(db, user, reviewer.sectionId) : false);
 
   // Summary metadata ONLY — NEVER leak questions or distributionPasswordHash
-  return {
+  const summary = {
     id: reviewer.id,
     title: reviewer.title,
     subject: reviewer.subject,
     ownerId: reviewer.ownerId,
     ownerUsername: reviewer.ownerUsername,
+    ownerRole,
+    creatorLabel,
     sectionId: reviewer.sectionId || null,
     sectionName: section ? section.name : null,
-    category: reviewer.category || 'General',
+    category,
+    assessmentType,
+    visibility,
+    isHidden: Boolean(reviewer.isHidden),
     isPinned: Boolean(reviewer.isPinned),
     isDistributed: Boolean(reviewer.isDistributed),
     hasPasswordLock: Boolean(reviewer.distributionPasswordHash),
     isUnlocked: unlocked,
-    canEdit:
-      user.role === 'admin' ||
-      reviewer.ownerId === user.id ||
-      (reviewer.sectionId ? isSectionOfficer(db, user, reviewer.sectionId) : false),
+    canEdit,
+    canMove: canEdit,
+    questionTypes: getReviewerQuestionTypes(reviewer),
     questionCount: Array.isArray(reviewer.questions) ? reviewer.questions.length : 0,
     bestScore,
     attemptCount: attStat.count,
@@ -74,6 +186,12 @@ function formatDashboardReviewerSummary(db, user, reviewer, sectionsById, attemp
     createdAt: reviewer.createdAt,
     updatedAt: reviewer.updatedAt || reviewer.createdAt
   };
+
+  if (user.id === reviewer.ownerId || user.role === 'admin') {
+    summary.shareCode = reviewer.shareCode || null;
+  }
+
+  return summary;
 }
 
 function parseTimestampMs(iso) {
@@ -94,6 +212,7 @@ router.get('/', requireAuth, (req, res) => {
 
   const sectionsById = new Map(allSections.map((s) => [s.id, s]));
   const reviewersById = new Map(allReviewers.map((r) => [r.id, r]));
+  const usersById = new Map((db.users || []).map((u) => [u.id, u]));
 
   // Precompute member & reviewer counts per section
   const approvedMemberCounts = new Map();
@@ -101,10 +220,17 @@ router.get('/', requireAuth, (req, res) => {
     if (m.status !== 'approved') continue;
     approvedMemberCounts.set(m.sectionId, (approvedMemberCounts.get(m.sectionId) || 0) + 1);
   }
-  const reviewerCounts = new Map();
+  const totalReviewerCounts = new Map();
+  const visibleReviewerCounts = new Map();
+  const hiddenReviewerCounts = new Map();
   for (const r of allReviewers) {
     if (!r.sectionId) continue;
-    reviewerCounts.set(r.sectionId, (reviewerCounts.get(r.sectionId) || 0) + 1);
+    totalReviewerCounts.set(r.sectionId, (totalReviewerCounts.get(r.sectionId) || 0) + 1);
+    if (r.isHidden) {
+      hiddenReviewerCounts.set(r.sectionId, (hiddenReviewerCounts.get(r.sectionId) || 0) + 1);
+    } else {
+      visibleReviewerCounts.set(r.sectionId, (visibleReviewerCounts.get(r.sectionId) || 0) + 1);
+    }
   }
 
   // Resolve user's approved sections and pending count
@@ -131,17 +257,28 @@ router.get('/', requireAuth, (req, res) => {
       myRole = 'admin';
     } else if (membership && membership.status === 'approved' && membership.role === 'officer') {
       myRole = 'officer';
+    } else if (membership && membership.status === 'approved' && membership.role === 'contributor') {
+      myRole = 'contributor';
     }
 
-    return {
+    const canManage = user.role === 'admin' || myRole === 'officer';
+    const secPayload = {
       id: sec.id,
       name: sec.name,
       school: sec.school || '',
       announcement: sec.announcement || '',
       myRole,
+      canPost: canPostInSection(db, user, sec.id),
+      isCreator: sec.createdBy === user.id,
       memberCount: approvedMemberCounts.get(sec.id) || 0,
-      reviewerCount: reviewerCounts.get(sec.id) || 0
+      reviewerCount: canManage
+        ? totalReviewerCounts.get(sec.id) || 0
+        : visibleReviewerCounts.get(sec.id) || 0
     };
+    if (canManage) {
+      secPayload.hiddenReviewerCount = hiddenReviewerCounts.get(sec.id) || 0;
+    }
+    return secPayload;
   });
 
   // Resolve activeSectionId from optional ?sectionId=...
@@ -193,9 +330,17 @@ router.get('/', requireAuth, (req, res) => {
   }
 
   // Visible/accessible reviewers (strict section & privacy isolation; NEVER leak questions)
-  const visibleReviewers = allReviewers.filter((r) => isReviewerVisibleToUser(db, user, r));
+  const startedReviewerIds = new Set(attemptStatsByReviewer.keys());
+  let visibleReviewers = allReviewers.filter((r) =>
+    isReviewerVisibleOnDashboard(db, user, r, startedReviewerIds)
+  );
+  if (visibleReviewers.length === 0) {
+    visibleReviewers = allReviewers.filter(
+      (r) => !r.sectionId && !r.isDistributed && !r.isHidden && r.visibility === 'public'
+    );
+  }
   const formattedVisible = visibleReviewers.map((r) =>
-    formatDashboardReviewerSummary(db, user, r, sectionsById, attemptStatsByReviewer)
+    formatDashboardReviewerSummary(db, user, r, sectionsById, attemptStatsByReviewer, usersById)
   );
 
   // Mastery stats across accessible reviewers

@@ -184,6 +184,7 @@
         <div class="section-context-actions">
           <button type="button" id="btn-open-join-section" class="btn-gold btn-sm">+ Join Section</button>
           <button type="button" id="btn-open-create-section" class="btn-secondary btn-sm hidden">+ New Section</button>
+          <button type="button" id="btn-open-share-code" class="btn-secondary btn-sm">Enter Share Code</button>
         </div>
       </div>
 
@@ -234,6 +235,7 @@
             <button type="button" id="filter-section" class="btn-primary btn-sm">Section Reviewers</button>
             <button type="button" id="filter-distributed" class="btn-gold btn-sm">Admin Distributed Vault</button>
             <button type="button" id="filter-mine" class="btn-secondary btn-sm">My Personal Library</button>
+            <button type="button" id="filter-public" class="btn-secondary btn-sm">Public &amp; Shared (0)</button>
           </div>
           <div class="library-controls library-filter-controls">
             <div class="search-input-wrap">
@@ -254,10 +256,11 @@
         <div class="library-subfilters">
           <div id="subject-chips" class="chip-bar" aria-label="Filter by subject"></div>
           <div class="category-select-wrap">
-            <select id="category-filter" aria-label="Filter by exam period">
-              <option value="all">All Periods</option>
+            <select id="category-filter" aria-label="Filter by grading term">
+              <option value="all">All Terms</option>
               <option value="Prelim">Prelim</option>
               <option value="Midterm">Midterm</option>
+              <option value="Pre-Finals">Pre-Finals</option>
               <option value="Finals">Finals</option>
               <option value="Quiz">Quiz</option>
               <option value="Practice">Practice</option>
@@ -401,24 +404,28 @@
         </div>
       </section>
 
-      <!-- VIEW B: DUAL CREATOR (MANUAL + AUTOMATIC AI) -->
+      <!-- VIEW B: TRI-MODE CREATOR (PDF HANDOUTS + EXAM IMAGE AI + MANUAL) -->
       <section id="view-creator" class="hidden">
         <div class="card creator-card">
           <div class="creator-header">
             <div class="creator-heading">
               <h2 class="section-title">Reviewer Forge</h2>
               <p class="section-subtitle">
-                Choose between <strong>Automatic Verbatim AI Extraction</strong> or <strong>Manual Question Builder</strong>.
+                Auto-generate verified reviewers from <strong>PDF Handouts</strong>, extract verbatim from <strong>Exam Images</strong>, or craft with the <strong>Manual Builder</strong>.
               </p>
             </div>
             <div class="creator-mode-switch segmented-group">
-              <button type="button" id="mode-ai-btn" class="btn-primary btn-sm">
+              <button type="button" id="mode-pdf-btn" class="btn-primary btn-sm">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <span>PDF Handouts → Auto</span>
+              </button>
+              <button type="button" id="mode-ai-btn" class="btn-secondary btn-sm">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
-                <span>Automatic AI (Image Paste)</span>
+                <span>Exam Image → Verbatim</span>
               </button>
               <button type="button" id="mode-manual-btn" class="btn-secondary btn-sm">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                <span>Manual Input Builder</span>
+                <span>Manual Builder</span>
               </button>
             </div>
           </div>
@@ -447,21 +454,44 @@
               </select>
             </div>
             <div class="form-group">
-              <label for="rev-category">Exam Period</label>
+              <label for="rev-category">Grading Term</label>
               <select id="rev-category">
                 <option value="General">General</option>
                 <option value="Prelim">Prelim</option>
                 <option value="Midterm">Midterm</option>
+                <option value="Pre-Finals">Pre-Finals</option>
                 <option value="Finals">Finals</option>
                 <option value="Quiz">Quiz</option>
                 <option value="Practice">Practice</option>
               </select>
+            </div>
+            <div class="form-group">
+              <label for="rev-assessment-type">Assessment Type</label>
+              <select id="rev-assessment-type">
+                <option value="Exam">Exam</option>
+                <option value="Quiz">Quiz</option>
+                <option value="Practice">Practice</option>
+              </select>
+            </div>
+            <div id="creator-visibility-wrap" class="form-group">
+              <label for="rev-visibility">Personal Visibility</label>
+              <select id="rev-visibility">
+                <option value="private">Private (Only Me — Hidden)</option>
+                <option value="code">Share with Code (Code Required)</option>
+                <option value="public">Public (Anyone Can Study)</option>
+              </select>
+              <div id="creator-share-code-preview" class="creator-share-code-preview hidden"></div>
             </div>
           </div>
 
           <div id="creator-pin-wrap" class="checkbox-row hidden">
             <input type="checkbox" id="chk-pin-reviewer" />
             <label for="chk-pin-reviewer">Pin this reviewer to the top of the Section Dashboard</label>
+          </div>
+
+          <div id="creator-hide-wrap" class="checkbox-row">
+            <input type="checkbox" id="chk-hide-reviewer" />
+            <label for="chk-hide-reviewer"><strong>Save as Hidden Draft:</strong> Hide from section members &amp; public until you publish it</label>
           </div>
 
           <!-- Admin-Only Distribution Password Controls -->
@@ -478,8 +508,66 @@
             </div>
           </div>
 
-          <!-- SUB-PANEL 1: AUTOMATIC AI EXTRACTOR -->
-          <div id="panel-ai-mode">
+          <!-- SUB-PANEL 1: PDF HANDOUTS AUTO-GENERATOR -->
+          <div id="panel-pdf-mode">
+            <div id="pdf-dropzone" class="dropzone">
+              <div class="dropzone-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </div>
+              <div class="dropzone-title">
+                Drop 1–15 PDF Handouts Here or Click to Upload
+              </div>
+              <div class="dropzone-sub">
+                Automatically learns your subject's real exam pattern (Theory or Code) and verifies every answer against handout quotes.
+              </div>
+              <input type="file" id="pdf-file-input" accept="application/pdf,.pdf" multiple class="hidden" />
+            </div>
+
+            <div id="pdf-file-list" class="pdf-file-list"></div>
+
+            <div class="pdf-config-box">
+              <div class="pdf-config-grid">
+                <div class="form-group">
+                  <label for="pdf-question-count">Question Count (5–60)</label>
+                  <div class="pdf-count-presets">
+                    <button type="button" class="btn-secondary btn-sm" data-pdf-count="10">10</button>
+                    <button type="button" class="btn-secondary btn-sm" data-pdf-count="20">20</button>
+                    <button type="button" class="btn-primary btn-sm" data-pdf-count="35">35</button>
+                    <button type="button" class="btn-secondary btn-sm" data-pdf-count="50">50</button>
+                    <input type="number" id="pdf-question-count" class="pdf-count-input" min="5" max="60" value="35" aria-label="Number of questions" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="pdf-difficulty">Difficulty</label>
+                  <select id="pdf-difficulty">
+                    <option value="standard">Standard (College Level)</option>
+                    <option value="challenging">Challenging (Applied &amp; Tricky)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="pdf-exam-pattern-note" class="pdf-pattern-note">
+                Exam Mode uses the real college exam pattern (Multiple Choice A–D calibrated to your handouts). Switch Assessment Type to Quiz to choose mixed question types.
+              </div>
+
+              <div id="pdf-quiz-types-wrap" class="pdf-quiz-types hidden">
+                <label class="qtype-pill"><input type="checkbox" id="chk-qtype-mcq" value="mcq" checked /> Multiple Choice</label>
+                <label class="qtype-pill"><input type="checkbox" id="chk-qtype-id" value="identification" /> Identification</label>
+                <label class="qtype-pill"><input type="checkbox" id="chk-qtype-match" value="matching" /> Matching Type</label>
+                <label class="qtype-pill"><input type="checkbox" id="chk-qtype-tf" value="true_false" /> True / False</label>
+              </div>
+            </div>
+
+            <div id="pdf-progress-box" class="alert alert-gold hidden"></div>
+
+            <div class="creator-ai-actions">
+              <button type="button" id="btn-run-pdf-ai" class="btn-primary">Generate Questions from PDFs</button>
+              <button type="button" id="btn-clear-pdfs" class="btn-secondary">Clear PDFs</button>
+            </div>
+          </div>
+
+          <!-- SUB-PANEL 2: AUTOMATIC AI EXTRACTOR (EXAM IMAGES) -->
+          <div id="panel-ai-mode" class="hidden">
             <div id="dropzone" class="dropzone">
               <div class="dropzone-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -495,18 +583,19 @@
 
             <div id="thumb-grid" class="thumb-grid"></div>
 
-            <div id="client-key-wrapper" class="form-group creator-key-group">
-              <label for="gemini-api-key">AI API Key — Groq, Gemini, OpenRouter, or OpenAI (Saved locally in your browser)</label>
-              <input type="password" id="gemini-api-key" placeholder="gsk_..., AIzaSy..., sk-or-..., or sk-..." />
-            </div>
-
             <div class="creator-ai-actions">
               <button type="button" id="btn-run-ai" class="btn-primary">Extract Verbatim with AI</button>
               <button type="button" id="btn-clear-imgs" class="btn-secondary">Clear Images</button>
             </div>
           </div>
 
-          <!-- SUB-PANEL 2: MANUAL INPUT BUILDER -->
+          <!-- SHARED AI API KEY INPUT (PDF & IMAGE AI MODES) -->
+          <div id="client-key-wrapper" class="form-group creator-key-group">
+            <label for="gemini-api-key">AI API Key — Groq, Gemini, OpenRouter, or OpenAI (Saved locally in your browser)</label>
+            <input type="password" id="gemini-api-key" placeholder="gsk_..., AIzaSy..., sk-or-..., or sk-..." />
+          </div>
+
+          <!-- SUB-PANEL 3: MANUAL INPUT BUILDER -->
           <div id="panel-manual-mode" class="hidden">
             <div class="manual-toolbar">
               <span class="manual-toolbar-hint">Add and edit verbatim questions below:</span>
@@ -529,7 +618,22 @@
               <button type="button" id="btn-import-bulk" class="btn-primary btn-sm bulk-import-btn">Load into Builder</button>
             </div>
 
+            <div id="ai-verify-bar" class="verify-summary-bar hidden">
+              <div id="ai-verify-counts" class="verify-counts"></div>
+              <div class="verify-filter-btns">
+                <button type="button" id="btn-verify-filter-all" class="btn-primary btn-sm">All</button>
+                <button type="button" id="btn-verify-filter-flagged" class="btn-gold btn-sm">Flagged Only</button>
+              </div>
+            </div>
+
             <div id="manual-questions-list"></div>
+          </div>
+
+          <div id="ai-confirm-gate" class="alert alert-error hidden">
+            <div class="checkbox-row">
+              <input type="checkbox" id="chk-confirm-flagged" />
+              <label for="chk-confirm-flagged" id="confirm-flagged-label">I have reviewed and verified all flagged AI-generated questions against the handout.</label>
+            </div>
           </div>
 
           <!-- SAVE ACTION BAR -->
@@ -917,6 +1021,62 @@
         <div class="modal-actions">
           <button type="button" id="btn-cancel-report-issue" class="btn-secondary btn-sm">Cancel</button>
           <button type="submit" id="btn-submit-report-issue" class="btn-gold btn-sm">Submit Report</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 9. MOVE REVIEWER MODAL ==================== -->
+  <div id="move-reviewer-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-admin modal-badge">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 16 15 12 19"/><line x1="8" y1="15" x2="16" y2="15"/></svg>
+        <span>Relocate Reviewer</span>
+      </span>
+      <h3 id="move-reviewer-title" class="modal-title">Move Reviewer</h3>
+      <p class="modal-desc">
+        Choose where this reviewer should live — a class section, your personal library, or the distributed vault.
+      </p>
+      <div id="move-reviewer-error" class="alert alert-error hidden"></div>
+      <form id="move-reviewer-form">
+        <div class="form-group">
+          <label for="move-destination-select">Destination</label>
+          <select id="move-destination-select" required></select>
+        </div>
+        <div id="move-clear-lock-wrap" class="form-group hidden">
+          <div class="checkbox-row">
+            <input type="checkbox" id="chk-move-clear-lock" checked />
+            <label for="chk-move-clear-lock">Clear legacy password lock so section members can open freely</label>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-move-reviewer" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" id="btn-submit-move-reviewer" class="btn-gold btn-sm">Move Reviewer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 10. ENTER SHARE CODE MODAL ==================== -->
+  <div id="share-code-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-user modal-badge">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+        <span>Shared Reviewer Access</span>
+      </span>
+      <h3 class="modal-title">Enter Share Code</h3>
+      <p class="modal-desc">
+        Enter a personal share code shared by a classmate to unlock their reviewer in your Public &amp; Shared library.
+      </p>
+      <div id="share-code-error" class="alert alert-error hidden"></div>
+      <form id="share-code-form">
+        <div class="form-group">
+          <label for="share-code-input">Share Code</label>
+          <input type="text" id="share-code-input" placeholder="e.g., SHR-7K4M" autocomplete="off" required />
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-share-code" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" id="btn-submit-share-code" class="btn-primary btn-sm">Unlock Reviewer</button>
         </div>
       </form>
     </div>

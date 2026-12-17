@@ -56,6 +56,21 @@ function isSectionOfficer(db, user, sectionId) {
   return Boolean(membership && membership.status === 'approved' && membership.role === 'officer');
 }
 
+function canPostInSection(db, user, sectionId) {
+  if (!db || !user || !sectionId) return false;
+  if (user.role === 'admin') return true;
+  const section = Array.isArray(db.sections)
+    ? db.sections.find((s) => s && s.id === sectionId)
+    : null;
+  if (section && section.createdBy === user.id) return true;
+  const membership = getSectionMembership(db, user.id, sectionId);
+  return Boolean(
+    membership &&
+      membership.status === 'approved' &&
+      (membership.role === 'officer' || membership.role === 'contributor')
+  );
+}
+
 function getUserSectionIds(db, user) {
   if (!user || !db) return [];
   if (user.role === 'admin') {
@@ -108,6 +123,7 @@ module.exports = {
   getSectionMembership,
   isSectionMember,
   isSectionOfficer,
+  canPostInSection,
   getUserSectionIds,
   requireSectionAccess,
   requireSectionOfficer

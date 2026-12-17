@@ -50,6 +50,12 @@ app.use(
   express.json({ limit: '35mb' }),
   require('./routes/extract.routes')
 );
+app.use(
+  '/api/generate',
+  extractLimiter,
+  express.json({ limit: '40mb' }),
+  require('./routes/generate.routes')
+);
 
 // Standard JSON body limit for all other routes
 app.use(express.json({ limit: '2mb' }));

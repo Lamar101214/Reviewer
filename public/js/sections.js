@@ -67,7 +67,7 @@ function populateActiveSectionSelect() {
 
   const allOpt = document.createElement('option');
   allOpt.value = 'all';
-  allOpt.textContent = sections.length > 0 ? `All My Sections (${sections.length})` : 'All My Sections';
+  allOpt.textContent = `All Joined Sections — Only Yours (${sections.length})`;
   select.appendChild(allOpt);
 
   sections.forEach(sec => {
@@ -139,14 +139,31 @@ function renderSectionsGrid() {
       const role = String(sec.myRole || 'member').toLowerCase();
       const canManage = role === 'officer' || role === 'admin' || isPlatformAdmin;
 
-      const roleBadgeClass = role === 'admin' || role === 'officer' ? 'badge-admin' : 'badge-user';
-      const roleLabel = role === 'admin' ? 'ADMIN' : (role === 'officer' ? 'OFFICER' : 'MEMBER');
+      let roleBadgeClass = 'badge-private';
+      let roleLabel = 'STUDY ONLY';
+      if (role === 'admin') {
+        roleBadgeClass = 'badge-admin';
+        roleLabel = sec.isCreator ? 'CREATOR • ADMIN' : 'ADMIN';
+      } else if (sec.isCreator) {
+        roleBadgeClass = 'badge-admin';
+        roleLabel = 'CREATOR';
+      } else if (role === 'officer') {
+        roleBadgeClass = 'badge-admin';
+        roleLabel = 'OFFICER';
+      } else if (role === 'contributor') {
+        roleBadgeClass = 'badge-user';
+        roleLabel = 'CAN POST';
+      }
       const memberCount = Number(sec.memberCount) || 0;
       const reviewerCount = Number(sec.reviewerCount) || 0;
       const pendingCount = Number(sec.pendingMemberCount) || 0;
+      const hiddenCount = Number(sec.hiddenReviewerCount) || 0;
 
       const pendingBadge = canManage && pendingCount > 0
         ? `<span class="badge badge-locked">${pendingCount} Pending Request${pendingCount === 1 ? '' : 's'}</span>`
+        : '';
+      const hiddenBadge = canManage && hiddenCount > 0
+        ? `<span class="badge badge-hidden-draft">${hiddenCount} Hidden Draft${hiddenCount === 1 ? '' : 's'}</span>`
         : '';
 
       const announcementHtml = sec.announcement
@@ -182,6 +199,7 @@ function renderSectionsGrid() {
             <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
               <span class="badge ${roleBadgeClass}">${roleLabel}</span>
               ${pendingBadge}
+              ${hiddenBadge}
             </div>
             <div class="card-title" style="margin-top:8px;">${safeName}</div>
             ${safeSchool ? `<div class="card-meta">${safeSchool}</div>` : ''}
@@ -224,6 +242,8 @@ function renderSectionMembers(members) {
 
   const callerId = state.currentUser?.id;
   const callerIsAdmin = state.currentUser?.role === 'admin';
+  const activeSec = (state.sections || []).find(s => s && s.id === managingSectionId) || null;
+  const sectionCreatorId = activeSec?.createdBy || null;
 
   tbody.innerHTML = list
     .map(m => {
@@ -232,14 +252,22 @@ function renderSectionMembers(members) {
       const safeUser = escapeHtml(m.username || '');
       const isSelf = m.userId === callerId;
       const isPending = m.status === 'pending';
-      const isOfficer = m.role === 'officer';
+      const currentRole = ['officer', 'contributor', 'member'].includes(m.role) ? m.role : 'member';
+      const isCreator = Boolean(sectionCreatorId && m.userId === sectionCreatorId);
       const targetIsAdmin = m.platformRole === 'admin';
 
-      const roleBadge = targetIsAdmin
-        ? '<span class="badge badge-admin">Platform Admin</span>'
-        : (isOfficer
-            ? '<span class="badge badge-admin">Officer</span>'
-            : '<span class="badge badge-user">Member</span>');
+      let roleBadge = '<span class="badge badge-private">STUDY ONLY</span>';
+      if (targetIsAdmin) {
+        roleBadge = isCreator
+          ? '<span class="badge badge-admin">CREATOR • ADMIN</span>'
+          : '<span class="badge badge-admin">PLATFORM ADMIN</span>';
+      } else if (isCreator) {
+        roleBadge = '<span class="badge badge-admin">CREATOR</span>';
+      } else if (currentRole === 'officer') {
+        roleBadge = '<span class="badge badge-admin">OFFICER</span>';
+      } else if (currentRole === 'contributor') {
+        roleBadge = '<span class="badge badge-user">CAN POST</span>';
+      }
 
       const statusBadge = isPending
         ? '<span class="badge badge-locked">Pending</span>'
@@ -258,15 +286,25 @@ function renderSectionMembers(members) {
           </div>
         `;
       } else {
-        const roleToggleBtn = isOfficer
-          ? `<button type="button" class="btn-secondary btn-sm" data-mact="demote" data-uid="${safeUid}">Demote</button>`
-          : `<button type="button" class="btn-gold btn-sm" data-mact="promote" data-uid="${safeUid}">Promote Officer</button>`;
+        const roleSelectHtml = `
+          <select
+            class="section-role-select"
+            data-mact="role"
+            data-uid="${safeUid}"
+            data-prev-role="${escapeHtml(currentRole)}"
+            aria-label="Section role for ${safeDisplay}"
+          >
+            <option value="member"${currentRole === 'member' ? ' selected' : ''}>Study Only</option>
+            <option value="contributor"${currentRole === 'contributor' ? ' selected' : ''}>Can Post</option>
+            <option value="officer"${currentRole === 'officer' ? ' selected' : ''}>Section Officer</option>
+          </select>
+        `;
         const removeBtn = (!targetIsAdmin || callerIsAdmin)
           ? `<button type="button" class="btn-danger btn-sm" data-mact="remove" data-uid="${safeUid}" data-name="${safeDisplay}">Remove</button>`
           : '';
         actionsHtml = `
-          <div style="display:flex; flex-wrap:wrap; gap:6px;">
-            ${roleToggleBtn}
+          <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+            ${roleSelectHtml}
             ${removeBtn}
           </div>
         `;
@@ -875,9 +913,38 @@ export function initSections(onSectionDataChanged, navigateToView) {
     });
   }
 
-  // Members table actions
+  // Members table actions (buttons + 3-role select)
   const membersTbody = document.getElementById('section-members-tbody');
   if (membersTbody) {
+    membersTbody.addEventListener('change', async (e) => {
+      const sel = e.target.closest('select[data-mact="role"]');
+      if (!sel || !managingSectionId) return;
+      const uid = sel.dataset.uid;
+      const prevRole = sel.dataset.prevRole || 'member';
+      const nextRole = sel.value;
+      if (!uid || !['member', 'contributor', 'officer'].includes(nextRole) || nextRole === prevRole) {
+        return;
+      }
+
+      sel.disabled = true;
+      try {
+        await api(`/api/sections/${encodeURIComponent(managingSectionId)}/members/${encodeURIComponent(uid)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ role: nextRole })
+        });
+        const label =
+          nextRole === 'officer'
+            ? 'Section Officer'
+            : (nextRole === 'contributor' ? 'Can Post (Contributor)' : 'Study Only');
+        showToast(`Member role updated to ${label}.`, 'success');
+        await refreshSections();
+      } catch (err) {
+        sel.value = prevRole;
+        sel.disabled = false;
+        showToast(err.message || 'Failed to update member role.', 'error');
+      }
+    });
+
     membersTbody.addEventListener('click', async (e) => {
       const btn = e.target.closest('button[data-mact]');
       if (!btn || !managingSectionId) return;
@@ -892,18 +959,6 @@ export function initSections(onSectionDataChanged, navigateToView) {
             body: JSON.stringify({ status: 'approved' })
           });
           showToast('Member approved!', 'success');
-        } else if (mact === 'promote') {
-          await api(`/api/sections/${encodeURIComponent(managingSectionId)}/members/${encodeURIComponent(uid)}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ role: 'officer' })
-          });
-          showToast('Member promoted to Section Officer.', 'success');
-        } else if (mact === 'demote') {
-          await api(`/api/sections/${encodeURIComponent(managingSectionId)}/members/${encodeURIComponent(uid)}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ role: 'member' })
-          });
-          showToast('Officer demoted to Member.', 'success');
         } else if (mact === 'remove') {
           if (!confirm(`Remove ${name || 'this member'} from the section?`)) {
             btn.disabled = false;

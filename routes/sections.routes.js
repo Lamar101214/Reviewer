@@ -5,6 +5,7 @@ const {
   requireAuth,
   getSectionMembership,
   isSectionOfficer,
+  canPostInSection,
   requireSectionAccess,
   requireSectionOfficer
 } = require('../middleware/auth');
@@ -147,16 +148,24 @@ function formatSectionForUser(db, user, section) {
     else if (m.status === 'pending') pendingMemberCount++;
   }
 
-  const reviewerCount = reviewers.filter((r) => r.sectionId === section.id).length;
-
   let myRole = 'member';
   if (user.role === 'admin') {
     myRole = 'admin';
   } else if (membership && membership.status === 'approved' && membership.role === 'officer') {
     myRole = 'officer';
+  } else if (membership && membership.status === 'approved' && membership.role === 'contributor') {
+    myRole = 'contributor';
   }
 
   const canManage = user.role === 'admin' || myRole === 'officer';
+  const canPost = canPostInSection(db, user, section.id);
+  const isCreator = section.createdBy === user.id;
+
+  const sectionRevs = reviewers.filter((r) => r.sectionId === section.id);
+  const hiddenReviewerCount = sectionRevs.filter((r) => Boolean(r.isHidden)).length;
+  const reviewerCount = canManage
+    ? sectionRevs.length
+    : sectionRevs.length - hiddenReviewerCount;
 
   const result = {
     id: section.id,
@@ -166,17 +175,20 @@ function formatSectionForUser(db, user, section) {
     announcement: section.announcement || '',
     requireApproval: Boolean(section.requireApproval),
     createdBy: section.createdBy,
+    isCreator,
     createdAt: section.createdAt,
     updatedAt: section.updatedAt || section.createdAt,
     memberCount,
     pendingMemberCount,
     reviewerCount,
     myRole,
+    canPost,
     showOnLeaderboard: membership ? membership.showOnLeaderboard !== false : true
   };
 
   if (canManage) {
     result.inviteCode = section.inviteCode;
+    result.hiddenReviewerCount = hiddenReviewerCount;
   }
 
   return result;
@@ -855,7 +867,7 @@ router.get('/:id/members', requireAuth, requireSectionOfficer, (req, res) => {
     const sDiff = statusOrder(a.status) - statusOrder(b.status);
     if (sDiff !== 0) return sDiff;
 
-    const roleOrder = (r) => (r === 'officer' ? 0 : 1);
+    const roleOrder = (r) => (r === 'officer' ? 0 : r === 'contributor' ? 1 : 2);
     const rDiff = roleOrder(a.role) - roleOrder(b.role);
     if (rDiff !== 0) return rDiff;
 
@@ -873,8 +885,8 @@ router.patch('/:id/members/:userId', requireAuth, requireSectionOfficer, async (
     const targetUserId = req.params.userId;
     const { role, status } = req.body || {};
 
-    if (role !== undefined && !['officer', 'member'].includes(role)) {
-      return res.status(400).json({ error: 'Section role must be officer or member.' });
+    if (role !== undefined && !['member', 'contributor', 'officer'].includes(role)) {
+      return res.status(400).json({ error: 'Section role must be member, contributor, or officer.' });
     }
     if (status !== undefined && !['approved', 'pending'].includes(status)) {
       return res.status(400).json({ error: 'Membership status must be approved or pending.' });

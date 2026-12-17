@@ -83,10 +83,24 @@ router.get('/session', (req, res) => {
       settings
     });
   }
+  const existingSectionIds = new Set(
+    (db.sections || []).map(s => s && s.id).filter(Boolean)
+  );
   const isSectionOfficer =
     user.role === 'admin' ||
     (db.sectionMembers || []).some(
       m => m.userId === user.id && m.status === 'approved' && m.role === 'officer'
+    );
+  const canPostAnySection =
+    user.role === 'admin' ||
+    (db.sections || []).some(s => s && s.createdBy === user.id) ||
+    (db.sectionMembers || []).some(
+      m =>
+        m &&
+        m.userId === user.id &&
+        m.status === 'approved' &&
+        existingSectionIds.has(m.sectionId) &&
+        (m.role === 'officer' || m.role === 'contributor')
     );
   res.json({
     hasServerGeminiKey: hasAnyServerAiKey(),
@@ -97,7 +111,8 @@ router.get('/session', (req, res) => {
       displayName: user.displayName,
       role: user.role,
       status: user.status,
-      isSectionOfficer
+      isSectionOfficer,
+      canPostAnySection
     }
   });
 });

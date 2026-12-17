@@ -5,12 +5,76 @@ import { openReviewerForEdit } from './creator.js';
 
 let pendingUnlockId = null;
 let pendingAdminDistId = null;
+let pendingMoveReviewerId = null;
+let pendingMoveReviewerHasLock = false;
 let userExplicitlyPickedTab = false;
 let lastSeenSectionId = 'all';
 let dropdownListenersAttached = false;
 let sessionResetAttached = false;
 
-const VALID_ANSWER_LETTERS = new Set(['A', 'B', 'C', 'D']);
+export function isValidSavedAnswer(val) {
+  if (typeof val === 'string') return val.trim().length > 0;
+  if (val && typeof val === 'object' && !Array.isArray(val)) {
+    return Object.keys(val).length > 0;
+  }
+  return false;
+}
+
+export function renderCreatorMetaHtml(rev) {
+  const role = String(rev?.ownerRole || 'user').toLowerCase();
+  if (role === 'admin') {
+    return `<span class="creator-role-badge creator-role-admin">ADMIN</span> Created by Admin • ${escapeHtml(rev?.ownerUsername || 'Admin')}`;
+  }
+  if (role === 'officer') {
+    return `<span class="creator-role-badge creator-role-officer">OFFICER</span> Created by ${escapeHtml(rev?.ownerUsername || 'Officer')}`;
+  }
+  return `Created by ${escapeHtml(rev?.ownerUsername || 'User')}`;
+}
+
+export function formatQuestionTypeBadge(questionTypes) {
+  if (!Array.isArray(questionTypes) || questionTypes.length === 0) return '';
+  const nonMcq = questionTypes.filter(t => t && t !== 'mcq');
+  if (nonMcq.length === 0) return '';
+  if (questionTypes.length > 1) return 'Mixed Quiz';
+  const only = nonMcq[0];
+  if (only === 'true_false') return 'True / False';
+  if (only === 'identification') return 'Identification';
+  if (only === 'matching') return 'Matching';
+  return 'Mixed Quiz';
+}
+
+async function copyShareCodeToClipboard(code) {
+  const value = String(code || '').trim();
+  if (!value) {
+    showToast('No share code available to copy.', 'warning');
+    return;
+  }
+
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(value);
+      showToast(`Share code ${value} copied!`, 'success');
+      return;
+    }
+  } catch {
+    // Fall through to legacy textarea fallback
+  }
+
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    showToast(`Share code ${value} copied!`, 'success');
+  } catch {
+    showToast(`Copy share code manually: ${value}`, 'info');
+  }
+}
 
 function getSavedProgressInfo(userId, rev) {
   if (!userId || !rev?.id) return null;
@@ -28,7 +92,7 @@ function getSavedProgressInfo(userId, rev) {
     let answered = 0;
     for (const [idxKey, val] of Object.entries(saved.userAnswers)) {
       const idx = Number(idxKey);
-      if (Number.isInteger(idx) && idx >= 0 && idx < total && VALID_ANSWER_LETTERS.has(val)) {
+      if (Number.isInteger(idx) && idx >= 0 && idx < total && isValidSavedAnswer(val)) {
         answered++;
       }
     }
@@ -74,11 +138,29 @@ function canPinReviewer(rev) {
   return Boolean(rev.sectionId && isOfficerOfSection(rev.sectionId));
 }
 
+function getPublicAndSharedReviewers() {
+  const pub = Array.isArray(state.publicReviewers) ? state.publicReviewers : [];
+  const shared = Array.isArray(state.sharedReviewers) ? state.sharedReviewers : [];
+  const unique = new Map();
+  for (const list of [pub, shared]) {
+    for (const r of list) {
+      if (!r || r.id == null) continue;
+      const existing = unique.get(r.id);
+      if (!existing || (!existing.bestScore && r.bestScore)) {
+        unique.set(r.id, r);
+      }
+    }
+  }
+  return Array.from(unique.values());
+}
+
 function findReviewerById(id) {
   const lists = [
     Array.isArray(state.sectionReviewers) ? state.sectionReviewers : [],
     Array.isArray(state.distributedReviewers) ? state.distributedReviewers : [],
-    Array.isArray(state.myReviewers) ? state.myReviewers : []
+    Array.isArray(state.myReviewers) ? state.myReviewers : [],
+    Array.isArray(state.publicReviewers) ? state.publicReviewers : [],
+    Array.isArray(state.sharedReviewers) ? state.sharedReviewers : []
   ];
   for (const list of lists) {
     const found = list.find(r => r && r.id === id);
@@ -111,6 +193,105 @@ export function openUnlockModal(id, title = 'Distributed Reviewer') {
   if (passInput) passInput.focus();
 }
 
+function syncMoveClearLockVisibility() {
+  const destSelect = document.getElementById('move-destination-select');
+  const clearWrap = document.getElementById('move-clear-lock-wrap');
+  if (!destSelect || !clearWrap) return;
+
+  const isTargetSection = String(destSelect.value || '').startsWith('section:');
+  const showClear = isTargetSection && pendingMoveReviewerHasLock;
+  clearWrap.classList.toggle('hidden', !showClear);
+}
+
+function openMoveReviewerModal(rev) {
+  if (!rev?.id) return;
+  const modal = document.getElementById('move-reviewer-modal');
+  const titleEl = document.getElementById('move-reviewer-title');
+  const errBox = document.getElementById('move-reviewer-error');
+  const destSelect = document.getElementById('move-destination-select');
+  const clearChk = document.getElementById('chk-move-clear-lock');
+  if (!modal || !destSelect) return;
+
+  const isAdmin = state.currentUser?.role === 'admin';
+  pendingMoveReviewerId = rev.id;
+  pendingMoveReviewerHasLock = Boolean(rev.hasPasswordLock || rev.isDistributed);
+
+  if (titleEl) titleEl.textContent = `Move: ${rev.title || 'Reviewer'}`;
+  if (errBox) {
+    errBox.textContent = '';
+    errBox.classList.add('hidden');
+  }
+
+  destSelect.innerHTML = '';
+
+  const personalOpt = document.createElement('option');
+  personalOpt.value = 'personal';
+  personalOpt.textContent = 'My Personal Library (Private)';
+  destSelect.appendChild(personalOpt);
+
+  const sections = Array.isArray(state.sections) ? state.sections : [];
+  const addedSectionIds = new Set();
+  sections.forEach(sec => {
+    if (!sec?.id) return;
+    const role = String(sec.myRole || 'member').toLowerCase();
+    const canPost =
+      isAdmin ||
+      Boolean(sec.canPost) ||
+      role === 'officer' ||
+      role === 'contributor' ||
+      role === 'admin';
+    if (!canPost) return;
+
+    const opt = document.createElement('option');
+    opt.value = `section:${sec.id}`;
+    opt.textContent = sec.school ? `${sec.name} — ${sec.school}` : sec.name;
+    destSelect.appendChild(opt);
+    addedSectionIds.add(sec.id);
+  });
+
+  if (rev.sectionId && !addedSectionIds.has(rev.sectionId)) {
+    const currentOpt = document.createElement('option');
+    currentOpt.value = `section:${rev.sectionId}`;
+    currentOpt.textContent = rev.sectionName || 'Current Section';
+    destSelect.appendChild(currentOpt);
+  }
+
+  if (isAdmin) {
+    const vaultOpt = document.createElement('option');
+    vaultOpt.value = 'vault';
+    vaultOpt.textContent = 'Admin Distributed Vault (Legacy)';
+    destSelect.appendChild(vaultOpt);
+  }
+
+  if (rev.sectionId) {
+    destSelect.value = `section:${rev.sectionId}`;
+  } else if (rev.isDistributed && isAdmin) {
+    destSelect.value = 'vault';
+  } else {
+    destSelect.value = 'personal';
+  }
+
+  if (clearChk) {
+    clearChk.checked = true;
+  }
+  syncMoveClearLockVisibility();
+  modal.classList.remove('hidden');
+  destSelect.focus();
+}
+
+function openShareCodeModal() {
+  const modal = document.getElementById('share-code-modal');
+  const input = document.getElementById('share-code-input');
+  const errBox = document.getElementById('share-code-error');
+  if (errBox) {
+    errBox.textContent = '';
+    errBox.classList.add('hidden');
+  }
+  if (input) input.value = '';
+  if (modal) modal.classList.remove('hidden');
+  if (input) input.focus();
+}
+
 function renderLibraryStats() {
   const statsEl = document.getElementById('library-stats');
   if (!statsEl) return;
@@ -119,9 +300,10 @@ function renderLibraryStats() {
   const allSectionRevs = Array.isArray(state.sectionReviewers) ? state.sectionReviewers : [];
   const distributed = Array.isArray(state.distributedReviewers) ? state.distributedReviewers : [];
   const mine = Array.isArray(state.myReviewers) ? state.myReviewers : [];
+  const publicAndShared = getPublicAndSharedReviewers();
 
   const uniqueById = new Map();
-  for (const list of [allSectionRevs, distributed, mine]) {
+  for (const list of [allSectionRevs, distributed, mine, publicAndShared]) {
     for (const r of list) {
       if (r && r.id != null) {
         const existing = uniqueById.get(r.id);
@@ -166,13 +348,20 @@ function renderLibraryStats() {
   `;
 }
 
-function syncLibraryTabButtons(sectionCount) {
+function syncLibraryTabButtons(sectionCount, publicCount) {
+  if (!Array.isArray(state.distributedReviewers)) state.distributedReviewers = [];
+  if (!Array.isArray(state.myReviewers)) state.myReviewers = [];
+
   const btnSection = document.getElementById('filter-section');
   const btnDist = document.getElementById('filter-distributed');
   const btnMine = document.getElementById('filter-mine');
+  const btnPublic = document.getElementById('filter-public');
 
   if (!btnSection && state.libraryTab === 'section') {
     state.libraryTab = 'distributed';
+  }
+  if (!btnPublic && state.libraryTab === 'public') {
+    state.libraryTab = 'mine';
   }
 
   if (btnSection) {
@@ -192,6 +381,12 @@ function syncLibraryTabButtons(sectionCount) {
     const isActive = state.libraryTab === 'mine';
     btnMine.className = isActive ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
     btnMine.setAttribute('aria-pressed', String(isActive));
+  }
+  if (btnPublic) {
+    btnPublic.textContent = `Public & Shared (${publicCount})`;
+    const isActive = state.libraryTab === 'public';
+    btnPublic.className = isActive ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+    btnPublic.setAttribute('aria-pressed', String(isActive));
   }
 }
 
@@ -243,6 +438,8 @@ export async function refreshLibrary() {
   state.myReviewers = Array.isArray(data.myReviewers) ? data.myReviewers : [];
   state.distributedReviewers = Array.isArray(data.distributedReviewers) ? data.distributedReviewers : [];
   state.sectionReviewers = Array.isArray(data.sectionReviewers) ? data.sectionReviewers : [];
+  state.publicReviewers = Array.isArray(data.publicReviewers) ? data.publicReviewers : [];
+  state.sharedReviewers = Array.isArray(data.sharedReviewers) ? data.sharedReviewers : [];
   state.subjects = Array.isArray(data.subjects) ? data.subjects : [];
 
   const hasSectionTab = Boolean(document.getElementById('filter-section'));
@@ -264,13 +461,16 @@ export function renderLibrary() {
   renderLibraryStats();
 
   const scopedSectionReviewers = getScopedSectionReviewers();
-  syncLibraryTabButtons(scopedSectionReviewers.length);
+  const publicAndSharedReviewers = getPublicAndSharedReviewers();
+  syncLibraryTabButtons(scopedSectionReviewers.length, publicAndSharedReviewers.length);
 
   let source;
   if (state.libraryTab === 'section') {
     source = scopedSectionReviewers;
   } else if (state.libraryTab === 'distributed') {
     source = Array.isArray(state.distributedReviewers) ? state.distributedReviewers : [];
+  } else if (state.libraryTab === 'public') {
+    source = publicAndSharedReviewers;
   } else {
     source = Array.isArray(state.myReviewers) ? state.myReviewers : [];
   }
@@ -298,7 +498,7 @@ export function renderLibrary() {
       if (revCat !== categoryFilter) return false;
     }
     if (query) {
-      const haystack = `${r.title || ''} ${r.subject || ''} ${r.ownerUsername || ''} ${r.category || ''} ${r.sectionName || ''}`.toLowerCase();
+      const haystack = `${r.title || ''} ${r.subject || ''} ${r.ownerUsername || ''} ${r.creatorLabel || ''} ${r.category || ''} ${r.assessmentType || ''} ${r.sectionName || ''} ${r.shareCode || ''}`.toLowerCase();
       if (!haystack.includes(query)) return false;
     }
     return true;
@@ -361,14 +561,44 @@ export function renderLibrary() {
     card.className = 'card' + (rev.isDistributed ? ' card-vault' : '');
 
     const badges = [];
+    if (rev.isHidden) {
+      badges.push('<span class="badge badge-hidden-draft">HIDDEN DRAFT</span>');
+    }
     if (rev.isPinned) {
       badges.push('<span class="badge badge-admin">📌 Pinned</span>');
     }
-    if (rev.category && rev.category !== 'General') {
+    const assessmentType = String(rev.assessmentType || '').trim();
+    if (
+      rev.category &&
+      rev.category !== 'General' &&
+      rev.category.toLowerCase() !== assessmentType.toLowerCase()
+    ) {
       badges.push(`<span class="badge badge-private">${escapeHtml(rev.category)}</span>`);
+    }
+    if (assessmentType) {
+      badges.push(`<span class="badge badge-visibility">${escapeHtml(assessmentType.toUpperCase())}</span>`);
     }
     if (rev.sectionName) {
       badges.push(`<span class="badge badge-user">${escapeHtml(rev.sectionName)}</span>`);
+    } else if (!rev.isDistributed) {
+      const vis = String(rev.visibility || 'private').toLowerCase();
+      if (vis === 'public') {
+        badges.push('<span class="badge badge-visibility badge-visibility-public">PUBLIC</span>');
+      } else if (vis === 'code') {
+        if (rev.shareCode) {
+          badges.push(
+            `<button type="button" class="badge badge-visibility badge-visibility-code" data-action="copy-share" data-code="${escapeHtml(rev.shareCode)}" title="Click to copy share code" style="cursor:pointer;">CODE: ${escapeHtml(rev.shareCode)} 📋</button>`
+          );
+        } else {
+          badges.push('<span class="badge badge-visibility badge-visibility-code">CODE-SHARED</span>');
+        }
+      } else {
+        badges.push('<span class="badge badge-visibility badge-visibility-private">PRIVATE</span>');
+      }
+    }
+    const qTypeLabel = formatQuestionTypeBadge(rev.questionTypes);
+    if (qTypeLabel) {
+      badges.push(`<span class="badge badge-user">${escapeHtml(qTypeLabel)}</span>`);
     }
     if (!rev.isUnlocked) {
       badges.push('<span class="badge badge-locked">Locked 🔒</span>');
@@ -407,12 +637,28 @@ export function renderLibrary() {
     const canEdit = typeof rev.canEdit === 'boolean'
       ? rev.canEdit
       : (isAdmin || rev.ownerId === userId);
+    const canMove = typeof rev.canMove === 'boolean' ? rev.canMove : canEdit;
     const allowPin = canPinReviewer(rev);
 
     const menuItems = [];
     if (canEdit) {
       menuItems.push(
         `<button type="button" data-action="edit" data-id="${safeId}">Edit Reviewer</button>`
+      );
+    }
+    if (canMove) {
+      menuItems.push(
+        `<button type="button" data-action="move" data-id="${safeId}">Move to Section...</button>`
+      );
+    }
+    if (canEdit) {
+      menuItems.push(
+        `<button type="button" data-action="toggle-hide" data-id="${safeId}" data-hidden="${rev.isHidden ? 'true' : 'false'}">${rev.isHidden ? 'Publish' : 'Hide Draft'}</button>`
+      );
+    }
+    if (rev.shareCode) {
+      menuItems.push(
+        `<button type="button" data-action="copy-share" data-code="${escapeHtml(rev.shareCode)}">Copy Share Code</button>`
       );
     }
     if (allowPin) {
@@ -453,7 +699,8 @@ export function renderLibrary() {
       <div>
         ${badgesHtml}
         <div class="card-title">${safeTitle}</div>
-        <div class="card-meta">${escapeHtml(rev.subject || 'General')} • ${questionCount} Question${questionCount === 1 ? '' : 's'} • by ${escapeHtml(rev.ownerUsername || 'User')}</div>
+        <div class="card-meta">${escapeHtml(rev.subject || 'General')} • ${questionCount} Question${questionCount === 1 ? '' : 's'}</div>
+        <div class="card-meta card-creator-meta" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:4px;">${renderCreatorMetaHtml(rev)}</div>
         <div class="mastery-wrap">
           <div class="mastery-bar" aria-label="${escapeHtml(masteryText)}">
             <div class="mastery-bar-fill" style="width:${masteryPct}%;"></div>
@@ -474,6 +721,7 @@ export function initLibrary() {
   const btnSection = document.getElementById('filter-section');
   const btnDist = document.getElementById('filter-distributed');
   const btnMine = document.getElementById('filter-mine');
+  const btnPublic = document.getElementById('filter-public');
 
   if (btnSection) {
     btnSection.addEventListener('click', () => {
@@ -502,11 +750,26 @@ export function initLibrary() {
     });
   }
 
+  if (btnPublic) {
+    btnPublic.addEventListener('click', () => {
+      userExplicitlyPickedTab = true;
+      state.libraryTab = 'public';
+      state.activeSubject = 'all';
+      renderLibrary();
+    });
+  }
+
   if (!sessionResetAttached) {
     sessionResetAttached = true;
     window.addEventListener('app:session-expired', () => {
       userExplicitlyPickedTab = false;
       lastSeenSectionId = 'all';
+      pendingUnlockId = null;
+      pendingAdminDistId = null;
+      pendingMoveReviewerId = null;
+      pendingMoveReviewerHasLock = false;
+      state.publicReviewers = [];
+      state.sharedReviewers = [];
       closeAllCardDropdowns();
     });
   }
@@ -580,7 +843,7 @@ export function initLibrary() {
       if (!btn) return;
       closeAllCardDropdowns();
 
-      const { action, id, title, pinned } = btn.dataset;
+      const { action, id, title, pinned, hidden, code } = btn.dataset;
 
       if (action === 'start') {
         await openQuizById(id);
@@ -588,6 +851,28 @@ export function initLibrary() {
         await openReviewerForEdit(id);
       } else if (action === 'unlock') {
         openUnlockModal(id, title);
+      } else if (action === 'move') {
+        const targetRev = findReviewerById(id);
+        if (targetRev) {
+          openMoveReviewerModal(targetRev);
+        }
+      } else if (action === 'toggle-hide') {
+        const nextHidden = hidden !== 'true';
+        try {
+          await api(`/api/reviewers/${encodeURIComponent(id)}/meta`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isHidden: nextHidden })
+          });
+          await refreshLibrary();
+          showToast(
+            nextHidden ? 'Hidden as draft — invisible to members.' : 'Published — now visible!',
+            'success'
+          );
+        } catch (err) {
+          showToast(err.message || 'Failed to update visibility.', 'error');
+        }
+      } else if (action === 'copy-share') {
+        await copyShareCodeToClipboard(code);
       } else if (action === 'toggle-pin') {
         const nextPinned = pinned !== 'true';
         try {
@@ -718,6 +1003,177 @@ export function initLibrary() {
         if (errBox) {
           errBox.textContent = err.message;
           errBox.classList.remove('hidden');
+        }
+      }
+    });
+  }
+
+  // Move Reviewer to Section / Personal / Vault Modal Handlers
+  const moveDestSelect = document.getElementById('move-destination-select');
+  if (moveDestSelect) {
+    moveDestSelect.addEventListener('change', syncMoveClearLockVisibility);
+  }
+
+  const btnCancelMove = document.getElementById('btn-cancel-move-reviewer');
+  if (btnCancelMove) {
+    btnCancelMove.addEventListener('click', () => {
+      const modal = document.getElementById('move-reviewer-modal');
+      if (modal) modal.classList.add('hidden');
+      pendingMoveReviewerId = null;
+      pendingMoveReviewerHasLock = false;
+    });
+  }
+
+  const moveForm = document.getElementById('move-reviewer-form');
+  if (moveForm) {
+    moveForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!pendingMoveReviewerId) return;
+
+      const errBox = document.getElementById('move-reviewer-error');
+      const destSelect = document.getElementById('move-destination-select');
+      const clearWrap = document.getElementById('move-clear-lock-wrap');
+      const clearChk = document.getElementById('chk-move-clear-lock');
+      const submitBtn = document.getElementById('btn-submit-move-reviewer');
+      if (submitBtn?.disabled) return;
+      if (errBox) errBox.classList.add('hidden');
+
+      const rawVal = String(destSelect?.value || '').trim();
+      const payload = {};
+      let clearLockApplied = false;
+
+      if (rawVal === 'personal') {
+        payload.destination = 'personal';
+        payload.sectionId = null;
+        if (pendingMoveReviewerHasLock) {
+          payload.clearPasswordLock = true;
+        }
+      } else if (rawVal === 'vault') {
+        payload.destination = 'vault';
+      } else if (rawVal.startsWith('section:')) {
+        const targetSectionId = rawVal.slice('section:'.length);
+        payload.destination = 'section';
+        payload.sectionId = targetSectionId;
+        if (clearWrap && !clearWrap.classList.contains('hidden') && clearChk?.checked) {
+          payload.clearPasswordLock = true;
+          clearLockApplied = true;
+        }
+      } else {
+        if (errBox) {
+          errBox.textContent = 'Please choose a valid destination.';
+          errBox.classList.remove('hidden');
+        }
+        return;
+      }
+
+      const selectedLabel = destSelect?.selectedOptions?.[0]?.textContent || 'destination';
+      const origText = submitBtn?.textContent || 'Move Reviewer';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Moving...';
+      }
+
+      try {
+        await api(`/api/reviewers/${encodeURIComponent(pendingMoveReviewerId)}/meta`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload)
+        });
+        const modal = document.getElementById('move-reviewer-modal');
+        if (modal) modal.classList.add('hidden');
+        pendingMoveReviewerId = null;
+        pendingMoveReviewerHasLock = false;
+        await refreshLibrary();
+        showToast(
+          clearLockApplied
+            ? `Moved to ${selectedLabel} and cleared legacy password lock!`
+            : `Moved reviewer to ${selectedLabel}!`,
+          'success'
+        );
+      } catch (err) {
+        if (errBox) {
+          errBox.textContent = err.message || 'Failed to move reviewer.';
+          errBox.classList.remove('hidden');
+        }
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origText;
+        }
+      }
+    });
+  }
+
+  // Enter Share Code Modal Handlers
+  const btnOpenShareCode = document.getElementById('btn-open-share-code');
+  if (btnOpenShareCode) {
+    btnOpenShareCode.addEventListener('click', openShareCodeModal);
+  }
+
+  const btnCancelShareCode = document.getElementById('btn-cancel-share-code');
+  if (btnCancelShareCode) {
+    btnCancelShareCode.addEventListener('click', () => {
+      const modal = document.getElementById('share-code-modal');
+      if (modal) modal.classList.add('hidden');
+    });
+  }
+
+  const shareCodeForm = document.getElementById('share-code-form');
+  if (shareCodeForm) {
+    shareCodeForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('share-code-error');
+      const codeInput = document.getElementById('share-code-input');
+      const submitBtn = document.getElementById('btn-submit-share-code');
+      if (submitBtn?.disabled) return;
+
+      const code = String(codeInput?.value || '').trim().toUpperCase();
+      if (!code) {
+        if (errBox) {
+          errBox.textContent = 'Please enter a share code.';
+          errBox.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (errBox) errBox.classList.add('hidden');
+      const origText = submitBtn?.textContent || 'Unlock Reviewer';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Unlocking...';
+      }
+
+      try {
+        const res = await api('/api/reviewers/unlock-code', {
+          method: 'POST',
+          body: JSON.stringify({ code })
+        });
+        const modal = document.getElementById('share-code-modal');
+        if (modal) modal.classList.add('hidden');
+        if (codeInput) codeInput.value = '';
+
+        userExplicitlyPickedTab = true;
+        state.libraryTab = 'public';
+        state.activeSubject = 'all';
+
+        const viewLibrary = document.getElementById('view-library');
+        const libTabBtn = document.querySelector('#workspace-tabs .tab-btn[data-view="library"]');
+        await refreshLibrary();
+        if (viewLibrary && viewLibrary.classList.contains('hidden') && libTabBtn) {
+          libTabBtn.click();
+        }
+        showToast(
+          `Unlocked "${res.reviewer?.title || 'shared reviewer'}" in Public & Shared!`,
+          'success'
+        );
+      } catch (err) {
+        if (errBox) {
+          errBox.textContent = err.message || 'Invalid or inactive share code.';
+          errBox.classList.remove('hidden');
+        }
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origText;
         }
       }
     });

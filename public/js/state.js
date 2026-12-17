@@ -16,9 +16,14 @@ export const state = {
   hasServerGeminiKey: false,
   myReviewers: [],
   distributedReviewers: [],
-  libraryTab: 'distributed', // 'distributed' | 'mine'
-  creatorMode: 'ai', // 'ai' | 'manual'
+  publicReviewers: [],
+  sharedReviewers: [],
+  libraryTab: 'distributed', // 'section' | 'distributed' | 'mine' | 'public'
+  creatorMode: 'pdf', // 'pdf' | 'ai' | 'manual'
   uploadedImages: [],
+  uploadedPdfs: [],
+  extractedContextId: null,
+  verificationFilter: 'all',
   draftQuestions: [],
   editingReviewerId: null,
   activeQuiz: null,

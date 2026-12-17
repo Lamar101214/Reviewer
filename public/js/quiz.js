@@ -1,8 +1,9 @@
 import { api, escapeHtml, showToast } from './api.js';
 import { state } from './state.js';
-import { refreshLibrary } from './library.js';
+import { refreshLibrary, renderCreatorMetaHtml } from './library.js';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
+const TF_CHOICES = ['TRUE', 'FALSE'];
 const STORAGE_KEY_ORDER = 'syntax3b_quiz_order';
 const STORAGE_KEY_AUTO_NEXT = 'syntax3b_auto_next';
 const STORAGE_KEY_PROG_PREFIX = 'syntax3b_prog_';
@@ -19,6 +20,126 @@ let mobilePillsExpanded = false;
 let attemptSubmittedForSession = false;
 let lastSprintSelectValue = '0';
 let pendingReportContext = null;
+let draftInputs = {};
+
+function getQuestionType(q) {
+  const raw = typeof q?.type === 'string' ? q.type.trim().toLowerCase() : 'mcq';
+  if (raw === 'true_false' || raw === 'identification' || raw === 'matching') {
+    return raw;
+  }
+  return 'mcq';
+}
+
+function getQuestionTypeLabel(qType) {
+  if (qType === 'true_false') return 'True / False';
+  if (qType === 'identification') return 'Identification';
+  if (qType === 'matching') return 'Matching Type';
+  return 'Multiple Choice';
+}
+
+function normalizeIdAnswer(str) {
+  return String(str ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function isAnswerPresent(q, picked) {
+  if (picked === undefined || picked === null) return false;
+  const qType = getQuestionType(q);
+  if (qType === 'mcq') {
+    return LETTERS.includes(picked);
+  }
+  if (qType === 'true_false') {
+    const up = String(picked).trim().toUpperCase();
+    return up === 'TRUE' || up === 'FALSE';
+  }
+  if (qType === 'identification') {
+    return typeof picked === 'string' && picked.trim().length > 0;
+  }
+  if (qType === 'matching') {
+    return Boolean(
+      picked &&
+      typeof picked === 'object' &&
+      !Array.isArray(picked) &&
+      Object.keys(picked).length > 0
+    );
+  }
+  return false;
+}
+
+function isQuestionCorrect(q, picked) {
+  if (!q || !isAnswerPresent(q, picked)) return false;
+  const qType = getQuestionType(q);
+
+  if (qType === 'mcq') {
+    return picked === q.answer;
+  }
+  if (qType === 'true_false') {
+    return String(picked).trim().toUpperCase() === String(q.answer ?? '').trim().toUpperCase();
+  }
+  if (qType === 'identification') {
+    const normPicked = normalizeIdAnswer(picked);
+    if (!normPicked) return false;
+    const candidates = [q.answer, ...(Array.isArray(q.acceptedAnswers) ? q.acceptedAnswers : [])];
+    return candidates.some(ans => {
+      const normAcc = normalizeIdAnswer(ans);
+      return Boolean(normAcc) && normAcc === normPicked;
+    });
+  }
+  if (qType === 'matching') {
+    const pairs = Array.isArray(q.pairs) ? q.pairs : [];
+    if (pairs.length === 0 || !picked || typeof picked !== 'object' || Array.isArray(picked)) {
+      return false;
+    }
+    return pairs.every((pair, idx) => {
+      const chosen = picked[idx] ?? picked[String(idx)];
+      return typeof chosen === 'string' && chosen.trim() === String(pair?.right ?? '').trim();
+    });
+  }
+  return false;
+}
+
+function countAnsweredItems(items) {
+  let count = 0;
+  for (let i = 0; i < items.length; i++) {
+    if (isAnswerPresent(items[i]?.q, state.userAnswers?.[i])) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function sanitizeSavedAnswer(q, val) {
+  const qType = getQuestionType(q);
+  if (qType === 'mcq') {
+    return LETTERS.includes(val) ? val : null;
+  }
+  if (qType === 'true_false') {
+    if (typeof val !== 'string') return null;
+    const up = val.trim().toUpperCase();
+    return up === 'TRUE' || up === 'FALSE' ? up : null;
+  }
+  if (qType === 'identification') {
+    if (typeof val !== 'string') return null;
+    const trimmed = val.trim();
+    return trimmed ? trimmed : null;
+  }
+  if (qType === 'matching') {
+    if (!val || typeof val !== 'object' || Array.isArray(val)) return null;
+    const pairs = Array.isArray(q?.pairs) ? q.pairs : [];
+    const clean = {};
+    for (let i = 0; i < pairs.length; i++) {
+      const chosen = val[i] ?? val[String(i)];
+      if (typeof chosen === 'string' && chosen.trim()) {
+        clean[i] = chosen.trim();
+      }
+    }
+    return Object.keys(clean).length > 0 ? clean : null;
+  }
+  return null;
+}
 
 function readStorage(key, fallback) {
   try {
@@ -80,7 +201,7 @@ function saveQuizProgress() {
   if (!userId || !reviewer?.id) return;
 
   const items = getActiveItems();
-  const answeredCount = Object.keys(state.userAnswers || {}).length;
+  const answeredCount = countAnsweredItems(items);
   const examPending = isExamPending();
   if (
     items.length === 0 ||
@@ -120,10 +241,20 @@ function saveQuizProgress() {
   }
 }
 
-function isValidOptionOrder(optionOrder) {
-  if (!Array.isArray(optionOrder) || optionOrder.length !== 4) return false;
-  const set = new Set(optionOrder);
-  return set.size === 4 && LETTERS.every(l => set.has(l));
+function isValidOptionOrder(optionOrder, q) {
+  const qType = getQuestionType(q);
+  if (qType === 'mcq') {
+    if (!Array.isArray(optionOrder) || optionOrder.length !== 4) return false;
+    const set = new Set(optionOrder);
+    return set.size === 4 && LETTERS.every(l => set.has(l));
+  }
+  if (qType === 'matching') {
+    const n = Array.isArray(q?.pairs) ? q.pairs.length : 0;
+    if (!Array.isArray(optionOrder) || optionOrder.length !== n) return false;
+    const set = new Set(optionOrder);
+    return set.size === n && optionOrder.every(idx => Number.isInteger(idx) && idx >= 0 && idx < n);
+  }
+  return Array.isArray(optionOrder);
 }
 
 function loadQuizProgress(userId, reviewerId, questions) {
@@ -156,7 +287,7 @@ function loadQuizProgress(userId, reviewerId, questions) {
         spec.origIndex < 0 ||
         spec.origIndex >= questions.length ||
         seenOrig.has(spec.origIndex) ||
-        !isValidOptionOrder(spec.optionOrder)
+        !isValidOptionOrder(spec.optionOrder, questions[spec.origIndex])
       ) {
         removeStorage(key);
         return null;
@@ -172,8 +303,12 @@ function loadQuizProgress(userId, reviewerId, questions) {
     const cleanAnswers = {};
     for (const [idxKey, val] of Object.entries(saved.userAnswers)) {
       const idx = Number(idxKey);
-      if (Number.isInteger(idx) && idx >= 0 && idx < saved.itemSpecs.length && LETTERS.includes(val)) {
-        cleanAnswers[idx] = val;
+      if (Number.isInteger(idx) && idx >= 0 && idx < saved.itemSpecs.length) {
+        const q = questions[saved.itemSpecs[idx].origIndex];
+        const sanitized = sanitizeSavedAnswer(q, val);
+        if (sanitized !== null) {
+          cleanAnswers[idx] = sanitized;
+        }
       }
     }
 
@@ -349,6 +484,26 @@ function resetAndStartQuizTimer(initialSeconds = 0) {
   }, 1000);
 }
 
+function buildMatchingRightOrder(pairCount, prevOrder) {
+  const base = Array.from({ length: pairCount }, (_, i) => i);
+  if (pairCount <= 1) return base;
+
+  let next = fisherYates(base);
+  const isIdentity = (arr) => arr.every((v, i) => v === i);
+  const isSameAsPrev = (arr) =>
+    Array.isArray(prevOrder) && prevOrder.length === pairCount && arr.every((v, i) => v === prevOrder[i]);
+
+  let attempts = 0;
+  while (attempts < 12 && (isIdentity(next) || isSameAsPrev(next))) {
+    next = fisherYates(base);
+    attempts++;
+  }
+  if (isIdentity(next)) {
+    [next[0], next[1]] = [next[1], next[0]];
+  }
+  return next;
+}
+
 function buildQuizItems(questions, {
   shuffleQuestions = Boolean(state.shuffleQuestions),
   shuffleOptions = Boolean(state.shuffleOptions),
@@ -370,15 +525,25 @@ function buildQuizItems(questions, {
     });
   }
 
-  const items = sourceEntries.map(({ q, origIndex }) => ({
-    q,
-    origIndex,
-    optionOrder: shuffleOptions
-      ? (sourceEntries.length === 1
-        ? shuffleLettersDifferent(prevOptionMap.get(origIndex))
-        : fisherYates(LETTERS))
-      : [...LETTERS]
-  }));
+  const items = sourceEntries.map(({ q, origIndex }) => {
+    const qType = getQuestionType(q);
+    let optionOrder;
+    if (qType === 'matching') {
+      const pairCount = Array.isArray(q?.pairs) ? q.pairs.length : 0;
+      optionOrder = buildMatchingRightOrder(pairCount, prevOptionMap.get(origIndex));
+    } else if (qType === 'true_false') {
+      optionOrder = [...TF_CHOICES];
+    } else if (qType === 'identification') {
+      optionOrder = [];
+    } else {
+      optionOrder = shuffleOptions
+        ? (sourceEntries.length === 1
+          ? shuffleLettersDifferent(prevOptionMap.get(origIndex))
+          : fisherYates(LETTERS))
+        : [...LETTERS];
+    }
+    return { q, origIndex, optionOrder };
+  });
 
   if (!shuffleQuestions || items.length <= 1) {
     return items;
@@ -425,6 +590,20 @@ function getActiveItems() {
 }
 
 function getOptionOrder(item) {
+  const qType = getQuestionType(item?.q);
+  if (qType === 'matching') {
+    const n = Array.isArray(item?.q?.pairs) ? item.q.pairs.length : 0;
+    if (isValidOptionOrder(item?.optionOrder, item?.q)) {
+      return item.optionOrder;
+    }
+    return Array.from({ length: n }, (_, i) => i);
+  }
+  if (qType === 'true_false') {
+    return TF_CHOICES;
+  }
+  if (qType === 'identification') {
+    return [];
+  }
   return Array.isArray(item?.optionOrder) && item.optionOrder.length === 4
     ? item.optionOrder
     : LETTERS;
@@ -488,7 +667,7 @@ function syncExamSubmitBar(items = getActiveItems()) {
   if (!submitBar || !submitBtn) return;
 
   const total = items.length;
-  const answeredCount = Object.keys(state.userAnswers || {}).length;
+  const answeredCount = countAnsweredItems(items);
   const showBar = isExamPending() && total > 0 && answeredCount >= 1;
 
   submitBar.classList.toggle('hidden', !showBar);
@@ -531,7 +710,7 @@ function syncViewButtons() {
 function syncPillsCollapse(total = getActiveItems().length) {
   const pillsEl = document.getElementById('quiz-pills');
   const toggleBtn = document.getElementById('btn-toggle-pills');
-  const answeredCount = Object.keys(state.userAnswers || {}).length;
+  const answeredCount = countAnsweredItems(getActiveItems());
   const shouldCollapse = !mobilePillsExpanded && total > 10;
 
   if (pillsEl) {
@@ -571,7 +750,10 @@ function updateQuizMeta() {
     parts.push(state.examSubmitted ? 'Exam Graded' : 'Exam Simulation');
   }
 
-  metaEl.textContent = parts.join(' • ');
+  const creatorHtml = (state.activeQuiz.ownerUsername || state.activeQuiz.ownerRole)
+    ? renderCreatorMetaHtml(state.activeQuiz)
+    : '';
+  metaEl.innerHTML = `${escapeHtml(parts.join(' • '))}${creatorHtml ? ` • ${creatorHtml}` : ''}`;
 }
 
 function makeDownloadFilename(title, ext) {
@@ -621,14 +803,15 @@ function submitStudyAttempt(items) {
 
   const totalOriginal = (state.activeQuiz.questions || []).length;
   const totalQuestions = items.length;
-  const answeredCount = Object.keys(state.userAnswers || {}).length;
+  const answeredCount = countAnsweredItems(items);
   if (totalQuestions === 0 || answeredCount < 1) return;
 
-  const correctCount = items.filter((item, idx) => state.userAnswers[idx] === item.q.answer).length;
+  const correctCount = items.filter((item, idx) => isQuestionCorrect(item.q, state.userAnswers[idx])).length;
   const missedSet = new Set();
   items.forEach((item, idx) => {
     const picked = state.userAnswers[idx];
-    if ((picked && picked !== item.q.answer) || (state.examSubmitted && !picked)) {
+    const hasAns = isAnswerPresent(item.q, picked);
+    if ((hasAns && !isQuestionCorrect(item.q, picked)) || (state.examSubmitted && !hasAns)) {
       if (Number.isInteger(item.origIndex) && item.origIndex >= 0 && item.origIndex < totalOriginal) {
         missedSet.add(item.origIndex);
       }
@@ -697,7 +880,7 @@ function submitExamSession() {
   if (!state.activeQuiz || !isExamPending()) return;
   const items = getActiveItems();
   const total = items.length;
-  const answeredCount = Object.keys(state.userAnswers || {}).length;
+  const answeredCount = countAnsweredItems(items);
 
   if (answeredCount === 0) {
     showToast('Select at least one answer before submitting the exam.', 'info');
@@ -749,6 +932,7 @@ function startFlaggedDrill() {
     shuffleOptions: state.shuffleOptions
   });
   state.userAnswers = {};
+  draftInputs = {};
   state.currentQIndex = 0;
   clearQuizProgress();
   syncSprintSelect();
@@ -793,6 +977,7 @@ async function startPracticeLengthSelection(rawVal) {
       shuffleOptions: true
     });
     state.userAnswers = {};
+    draftInputs = {};
     state.currentQIndex = 0;
     clearQuizProgress();
     hideSummary();
@@ -831,6 +1016,7 @@ async function startPracticeLengthSelection(rawVal) {
         shuffleOptions: state.shuffleOptions
       });
       state.userAnswers = {};
+      draftInputs = {};
       state.currentQIndex = 0;
       clearQuizProgress();
       hideSummary();
@@ -861,12 +1047,83 @@ function toggleFlagForOrigIndex(origIndex) {
 
 function findNextUnansweredIndex(items, fromIdx) {
   for (let i = fromIdx + 1; i < items.length; i++) {
-    if (!state.userAnswers[i]) return i;
+    if (!isAnswerPresent(items[i]?.q, state.userAnswers[i])) return i;
   }
   for (let i = 0; i < fromIdx; i++) {
-    if (!state.userAnswers[i]) return i;
+    if (!isAnswerPresent(items[i]?.q, state.userAnswers[i])) return i;
   }
   return -1;
+}
+
+function formatMissedSummaryPair(item, picked) {
+  const q = item.q || {};
+  const qType = getQuestionType(q);
+  const hasAns = isAnswerPresent(q, picked);
+
+  if (qType === 'true_false') {
+    const expected = String(q.answer ?? '').trim().toUpperCase();
+    const yourAnswerHtml = hasAns
+      ? `Your answer: <strong>${escapeHtml(String(picked).trim().toUpperCase())}</strong>`
+      : 'Your answer: <strong>Unanswered</strong>';
+    const explHtml = q.explanation
+      ? `<div style="margin-top:4px; font-size:0.79rem; color:var(--text-steel);">${escapeHtml(q.explanation)}</div>`
+      : '';
+    return {
+      yourAnswerHtml,
+      correctAnswerHtml: `Correct answer: <strong>${escapeHtml(expected)}</strong>${explHtml}`
+    };
+  }
+
+  if (qType === 'identification') {
+    const yourAnswerHtml = hasAns
+      ? `Your answer: <strong>${escapeHtml(String(picked))}</strong>`
+      : 'Your answer: <strong>Unanswered</strong>';
+    const accepted = Array.isArray(q.acceptedAnswers) ? q.acceptedAnswers.filter(Boolean) : [];
+    const altHtml = accepted.length > 0
+      ? ` <span style="color:var(--text-steel); font-size:0.79rem;">(Also accepted: ${escapeHtml(accepted.join(', '))})</span>`
+      : '';
+    const explHtml = q.explanation
+      ? `<div style="margin-top:4px; font-size:0.79rem; color:var(--text-steel);">${escapeHtml(q.explanation)}</div>`
+      : '';
+    return {
+      yourAnswerHtml,
+      correctAnswerHtml: `Correct answer: <strong>${escapeHtml(q.answer || '')}</strong>${altHtml}${explHtml}`
+    };
+  }
+
+  if (qType === 'matching') {
+    const pairs = Array.isArray(q.pairs) ? q.pairs : [];
+    const yourAnswerHtml = hasAns
+      ? `Your matches:<br>${pairs.map((pair, idx) => {
+          const chosen = picked?.[idx] ?? picked?.[String(idx)] ?? '';
+          const ok = String(chosen).trim() === String(pair?.right ?? '').trim();
+          return `${ok ? '✓' : '✗'} ${escapeHtml(pair.left)} → <strong>${escapeHtml(chosen || '—')}</strong>`;
+        }).join('<br>')}`
+      : 'Your matches: <strong>Unanswered</strong>';
+    const correctAnswerHtml = `Correct matches:<br>${pairs.map(pair =>
+      `• ${escapeHtml(pair.left)} → <strong>${escapeHtml(pair.right)}</strong>`
+    ).join('<br>')}`;
+    return { yourAnswerHtml, correctAnswerHtml };
+  }
+
+  // Default: MCQ
+  const optionOrder = getOptionOrder(item);
+  const pickedDispIdx = hasAns ? optionOrder.indexOf(picked) : -1;
+  const correctDispIdx = optionOrder.indexOf(q.answer);
+  const pickedDispLetter = pickedDispIdx >= 0 ? LETTERS[pickedDispIdx] : (picked || '');
+  const correctDispLetter = correctDispIdx >= 0 ? LETTERS[correctDispIdx] : q.answer;
+  const pickedText = hasAns ? (q.options?.[picked] ?? '') : '';
+  const correctText = q.options?.[q.answer] ?? '';
+  const yourAnswerHtml = hasAns
+    ? `Your answer: <strong>${escapeHtml(pickedDispLetter)}.</strong> ${escapeHtml(pickedText)}`
+    : 'Your answer: <strong>Unanswered</strong>';
+  const explHtml = q.explanation
+    ? `<div style="margin-top:4px; font-size:0.79rem; color:var(--text-steel);">${escapeHtml(q.explanation)}</div>`
+    : '';
+  return {
+    yourAnswerHtml,
+    correctAnswerHtml: `Correct answer: <strong>${escapeHtml(correctDispLetter)}.</strong> ${escapeHtml(correctText)}${explHtml}`
+  };
 }
 
 function renderSummary(items, correctCount) {
@@ -874,7 +1131,7 @@ function renderSummary(items, correctCount) {
   if (!summaryEl) return;
 
   const total = items.length;
-  const answeredCount = Object.keys(state.userAnswers).length;
+  const answeredCount = countAnsweredItems(items);
   const isComplete = total > 0 && (
     (isExamMode() && state.examSubmitted) ||
     (!isExamMode() && answeredCount >= total)
@@ -904,7 +1161,7 @@ function renderSummary(items, correctCount) {
       itemIdx,
       picked: state.userAnswers[itemIdx]
     }))
-    .filter(entry => entry.picked !== entry.item.q.answer);
+    .filter(entry => !isQuestionCorrect(entry.item.q, entry.picked));
 
   const flaggedCount = getFlaggedSet().size;
 
@@ -916,22 +1173,13 @@ function renderSummary(items, correctCount) {
         </div>
         <div style="max-height:280px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding-right:4px;">
           ${missedEntries.map(({ item, itemIdx, picked }) => {
-            const optionOrder = getOptionOrder(item);
-            const pickedDispIdx = picked ? optionOrder.indexOf(picked) : -1;
-            const correctDispIdx = optionOrder.indexOf(item.q.answer);
-            const pickedDispLetter = pickedDispIdx >= 0 ? LETTERS[pickedDispIdx] : (picked || '');
-            const correctDispLetter = correctDispIdx >= 0 ? LETTERS[correctDispIdx] : item.q.answer;
             const qNum = getDisplayQuestionNumber(item, itemIdx);
-            const pickedText = picked ? (item.q.options?.[picked] ?? '') : '';
-            const correctText = item.q.options?.[item.q.answer] ?? '';
-            const yourAnswerHtml = picked
-              ? `Your answer: <strong>${escapeHtml(pickedDispLetter)}.</strong> ${escapeHtml(pickedText)}`
-              : 'Your answer: <strong>Unanswered</strong>';
+            const { yourAnswerHtml, correctAnswerHtml } = formatMissedSummaryPair(item, picked);
             return `
               <div style="background:var(--bg-obsidian); border:1px solid var(--border-titanium); border-radius:9px; padding:12px;">
                 <div style="font-size:0.9rem; font-weight:600; color:var(--text-silver); margin-bottom:6px; white-space:pre-wrap;">${escapeHtml(qNum)}. ${escapeHtml(item.q.question)}</div>
                 <div style="font-size:0.83rem; color:#fca5a5; margin-bottom:3px; white-space:pre-wrap;">${yourAnswerHtml}</div>
-                <div style="font-size:0.83rem; color:#a7f3d0; white-space:pre-wrap;">Correct answer: <strong>${escapeHtml(correctDispLetter)}.</strong> ${escapeHtml(correctText)}</div>
+                <div style="font-size:0.83rem; color:#a7f3d0; white-space:pre-wrap;">${correctAnswerHtml}</div>
               </div>
             `;
           }).join('')}
@@ -1012,6 +1260,7 @@ function renderSummary(items, correctCount) {
         }
       );
       state.userAnswers = {};
+      draftInputs = {};
       state.currentQIndex = 0;
       clearQuizProgress();
       syncSprintSelect();
@@ -1048,6 +1297,7 @@ function restartFullQuiz({ silentToast = false } = {}) {
   const prevItems = getActiveItems();
   setDrillMode(null);
   state.userAnswers = {};
+  draftInputs = {};
   state.currentQIndex = 0;
   state.quizItems = buildQuizItems(state.activeQuiz.questions || [], {
     shuffleQuestions: state.shuffleQuestions,
@@ -1071,6 +1321,7 @@ export async function openQuizById(id) {
     answerStreak = 0;
     attemptSubmittedForSession = false;
     mobilePillsExpanded = false;
+    draftInputs = {};
     clearQuizSearch();
 
     const savedOrder = readStorage(STORAGE_KEY_ORDER, 'normal') === 'random' ? 'random' : 'normal';
@@ -1152,8 +1403,8 @@ export function renderQuiz() {
   if (!state.activeQuiz) return;
   const items = getActiveItems();
   const total = items.length;
-  const answeredCount = Object.keys(state.userAnswers).length;
-  const correctCount = items.filter((item, idx) => state.userAnswers[idx] === item.q.answer).length;
+  const answeredCount = countAnsweredItems(items);
+  const correctCount = items.filter((item, idx) => isQuestionCorrect(item.q, state.userAnswers[idx])).length;
   const flaggedSet = getFlaggedSet();
   const examPending = isExamPending();
 
@@ -1203,11 +1454,12 @@ export function renderQuiz() {
       p.className = 'pill';
       if (state.quizViewMode === 'single' && idx === state.currentQIndex) p.classList.add('active');
       const picked = state.userAnswers[idx];
-      if (picked) {
+      const hasAns = isAnswerPresent(item.q, picked);
+      if (hasAns) {
         if (examPending) {
           p.classList.add('answered');
         } else {
-          p.classList.add(picked === item.q.answer ? 'correct' : 'wrong');
+          p.classList.add(isQuestionCorrect(item.q, picked) ? 'correct' : 'wrong');
         }
       } else if (isExamMode() && state.examSubmitted) {
         p.classList.add('wrong');
@@ -1281,9 +1533,34 @@ export function renderQuiz() {
   if (!isSingle && quizSearchQuery.trim()) {
     const needle = quizSearchQuery.trim().toLowerCase();
     listToShow = listToShow.filter(({ item }) => {
-      const qText = String(item.q.question || '').toLowerCase();
+      const q = item.q || {};
+      const qText = String(q.question || '').toLowerCase();
       if (qText.includes(needle)) return true;
-      return LETTERS.some(l => String(item.q.options?.[l] || '').toLowerCase().includes(needle));
+      const qType = getQuestionType(q);
+      if (qType === 'mcq') {
+        return LETTERS.some(l => String(q.options?.[l] || '').toLowerCase().includes(needle));
+      }
+      if (qType === 'identification') {
+        if (String(q.answer || '').toLowerCase().includes(needle)) return true;
+        if (Array.isArray(q.acceptedAnswers)) {
+          return q.acceptedAnswers.some(a => String(a || '').toLowerCase().includes(needle));
+        }
+        return false;
+      }
+      if (qType === 'matching') {
+        if (Array.isArray(q.pairs)) {
+          return q.pairs.some(
+            p =>
+              String(p?.left || '').toLowerCase().includes(needle) ||
+              String(p?.right || '').toLowerCase().includes(needle)
+          );
+        }
+        return false;
+      }
+      return (
+        String(q.answer || '').toLowerCase().includes(needle) ||
+        String(q.explanation || '').toLowerCase().includes(needle)
+      );
     });
 
     if (listToShow.length === 0) {
@@ -1299,11 +1576,16 @@ export function renderQuiz() {
 
   listToShow.forEach(({ item, itemIdx }) => {
     const { q, origIndex } = item;
+    const qType = getQuestionType(q);
     const picked = state.userAnswers[itemIdx];
+    const hasAns = isAnswerPresent(q, picked);
     const optionOrder = getOptionOrder(item);
     const isFlagged = flaggedSet.has(origIndex);
     const displayNum = getDisplayQuestionNumber(item, itemIdx);
     const examGraded = isExamMode() && state.examSubmitted;
+    const explanationHtml = q.explanation
+      ? `<div style="margin-top:6px; font-weight:400; opacity:0.92;">${escapeHtml(q.explanation)}</div>`
+      : '';
 
     const card = document.createElement('div');
     card.className = 'q-card';
@@ -1313,7 +1595,15 @@ export function renderQuiz() {
 
     const titleDiv = document.createElement('div');
     titleDiv.className = 'q-text';
-    titleDiv.textContent = `${displayNum}. ${q.question}`;
+    if (qType !== 'mcq') {
+      const typePill = document.createElement('span');
+      typePill.className = 'badge badge-visibility';
+      typePill.style.marginRight = '8px';
+      typePill.style.verticalAlign = 'middle';
+      typePill.textContent = getQuestionTypeLabel(qType);
+      titleDiv.appendChild(typePill);
+    }
+    titleDiv.appendChild(document.createTextNode(`${displayNum}. ${q.question}`));
 
     const headerActions = document.createElement('div');
     headerActions.className = 'q-card-header-actions';
@@ -1339,44 +1629,318 @@ export function renderQuiz() {
     headerRow.appendChild(headerActions);
     card.appendChild(headerRow);
 
-    optionOrder.forEach((origLetter, displayIdx) => {
-      const displayLetter = LETTERS[displayIdx];
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'opt-btn';
+    if (qType === 'true_false') {
+      const expected = String(q.answer ?? '').trim().toUpperCase();
+      const pickedUpper = hasAns ? String(picked).trim().toUpperCase() : '';
+      const tfGrid = document.createElement('div');
+      tfGrid.className = 'tf-grid';
 
+      TF_CHOICES.forEach((choiceVal) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'opt-btn tf-btn';
+
+        if (examPending) {
+          if (pickedUpper === choiceVal) btn.classList.add('opt-selected');
+        } else if (hasAns) {
+          btn.disabled = true;
+          if (choiceVal === expected) btn.classList.add('opt-correct');
+          else if (choiceVal === pickedUpper) btn.classList.add('opt-wrong');
+        } else if (examGraded) {
+          btn.disabled = true;
+          if (choiceVal === expected) btn.classList.add('opt-correct');
+        } else if (state.studyMode && choiceVal === expected) {
+          btn.classList.add('opt-correct');
+        }
+
+        const shortcutLetter = choiceVal === 'TRUE' ? 'T' : 'F';
+        btn.innerHTML = `<span class="opt-letter">${shortcutLetter}</span><span>${choiceVal}</span>`;
+        btn.addEventListener('click', () => handleAnswer(itemIdx, choiceVal));
+        tfGrid.appendChild(btn);
+      });
+      card.appendChild(tfGrid);
+
+      if (!examPending && (hasAns || examGraded)) {
+        const feedbackDiv = document.createElement('div');
+        if (hasAns && isQuestionCorrect(q, picked)) {
+          feedbackDiv.className = 'q-feedback correct';
+          feedbackDiv.innerHTML = `✓ Correct!${explanationHtml}`;
+        } else {
+          feedbackDiv.className = 'q-feedback wrong';
+          const prefix = hasAns ? '✗ Incorrect' : '✗ Unanswered';
+          feedbackDiv.innerHTML = `${prefix} — Correct answer: <strong>${escapeHtml(expected)}</strong>${explanationHtml}`;
+        }
+        card.appendChild(feedbackDiv);
+      }
+    } else if (qType === 'identification') {
+      const isLocked = !examPending && (hasAns || examGraded);
+      const isRight = hasAns && isQuestionCorrect(q, picked);
+
+      const idRow = document.createElement('div');
+      idRow.className = 'id-answer-row';
+
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'id-answer-input';
+      input.placeholder = 'Type your answer...';
+      input.autocomplete = 'off';
+      input.setAttribute('aria-label', `Answer for question ${displayNum}`);
+      if (hasAns) {
+        input.value = String(picked);
+      } else if (typeof draftInputs[itemIdx] === 'string') {
+        input.value = draftInputs[itemIdx];
+      }
+
+      if (examPending && hasAns) {
+        input.classList.add('opt-selected');
+      } else if (isLocked) {
+        input.disabled = true;
+        input.classList.add(isRight ? 'opt-correct' : 'opt-wrong');
+      }
+
+      input.addEventListener('input', () => {
+        draftInputs[itemIdx] = input.value;
+      });
+
+      const submitBtn = document.createElement('button');
+      submitBtn.type = 'button';
+      submitBtn.className = 'btn-primary btn-sm';
       if (examPending) {
-        if (picked === origLetter) btn.classList.add('opt-selected');
-      } else if (picked) {
-        btn.disabled = true;
-        if (origLetter === q.answer) btn.classList.add('opt-correct');
-        else if (origLetter === picked) btn.classList.add('opt-wrong');
-      } else if (examGraded) {
-        btn.disabled = true;
-        if (origLetter === q.answer) btn.classList.add('opt-correct');
-      } else if (state.studyMode && origLetter === q.answer) {
-        btn.classList.add('opt-correct');
-      }
-
-      btn.innerHTML = `<span class="opt-letter">${displayLetter}.</span><span>${escapeHtml(q.options?.[origLetter])}</span>`;
-      btn.addEventListener('click', () => handleAnswer(itemIdx, origLetter));
-      card.appendChild(btn);
-    });
-
-    if (!examPending && (picked || examGraded)) {
-      const feedbackDiv = document.createElement('div');
-      if (picked && picked === q.answer) {
-        feedbackDiv.className = 'q-feedback correct';
-        feedbackDiv.textContent = '✓ Correct!';
+        submitBtn.textContent = hasAns ? 'Update Answer' : 'Save Answer';
       } else {
-        const correctDispIdx = optionOrder.indexOf(q.answer);
-        const correctDispLetter = correctDispIdx >= 0 ? LETTERS[correctDispIdx] : q.answer;
-        const correctText = q.options?.[q.answer] ?? '';
-        feedbackDiv.className = 'q-feedback wrong';
-        const prefix = picked ? '✗ Incorrect' : '✗ Unanswered';
-        feedbackDiv.innerHTML = `${prefix} — Correct answer: <strong>${escapeHtml(correctDispLetter)}.</strong> ${escapeHtml(correctText)}`;
+        submitBtn.textContent = 'Check Answer';
       }
-      card.appendChild(feedbackDiv);
+      if (isLocked) {
+        submitBtn.disabled = true;
+      }
+
+      const submitIdAnswer = () => {
+        if (isLocked) return;
+        const val = input.value.trim();
+        if (!val) {
+          showToast('Please enter an answer first.', 'info');
+          input.focus();
+          return;
+        }
+        delete draftInputs[itemIdx];
+        handleAnswer(itemIdx, val);
+      };
+
+      submitBtn.addEventListener('click', submitIdAnswer);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          submitIdAnswer();
+        }
+      });
+
+      idRow.appendChild(input);
+      if (!isLocked) {
+        idRow.appendChild(submitBtn);
+      }
+      card.appendChild(idRow);
+
+      if (examPending && hasAns) {
+        const savedNote = document.createElement('div');
+        savedNote.className = 'matching-result-note';
+        savedNote.style.marginTop = '8px';
+        savedNote.style.color = 'var(--sovereign-gold-soft)';
+        savedNote.textContent = '✓ Answer saved (you can edit and update before submitting).';
+        card.appendChild(savedNote);
+      }
+
+      const acceptedList = Array.isArray(q.acceptedAnswers) ? q.acceptedAnswers.filter(Boolean) : [];
+      const altSuffix = acceptedList.length > 0
+        ? ` <span style="opacity:0.85; font-weight:400;">(Also accepted: ${escapeHtml(acceptedList.join(', '))})</span>`
+        : '';
+
+      if (state.studyMode && !examPending && !hasAns && !examGraded) {
+        const studyDiv = document.createElement('div');
+        studyDiv.className = 'q-feedback correct';
+        studyDiv.innerHTML = `Study Key: <strong>${escapeHtml(q.answer || '')}</strong>${altSuffix}`;
+        card.appendChild(studyDiv);
+      }
+
+      if (isLocked) {
+        const feedbackDiv = document.createElement('div');
+        if (isRight) {
+          feedbackDiv.className = 'q-feedback correct';
+          const exactNote = String(picked).trim().toLowerCase() !== String(q.answer || '').trim().toLowerCase()
+            ? ` (Expected: <strong>${escapeHtml(q.answer || '')}</strong>)`
+            : '';
+          feedbackDiv.innerHTML = `✓ Correct!${exactNote}${explanationHtml}`;
+        } else {
+          feedbackDiv.className = 'q-feedback wrong';
+          const prefix = hasAns ? '✗ Incorrect' : '✗ Unanswered';
+          feedbackDiv.innerHTML = `${prefix} — Expected answer: <strong>${escapeHtml(q.answer || '')}</strong>${altSuffix}${explanationHtml}`;
+        }
+        card.appendChild(feedbackDiv);
+      }
+    } else if (qType === 'matching') {
+      const pairs = Array.isArray(q.pairs) ? q.pairs : [];
+      const isLocked = !examPending && (hasAns || examGraded);
+      const rightPool = optionOrder.map(rIdx => pairs[rIdx]?.right ?? '');
+      const workingSelections = hasAns
+        ? picked
+        : (draftInputs[itemIdx] && typeof draftInputs[itemIdx] === 'object' ? draftInputs[itemIdx] : {});
+
+      const grid = document.createElement('div');
+      grid.className = 'matching-grid';
+      const selects = [];
+      let matchedPairCount = 0;
+
+      pairs.forEach((pair, pIdx) => {
+        const chosenVal = String(workingSelections[pIdx] ?? workingSelections[String(pIdx)] ?? '').trim();
+        const expectedRight = String(pair?.right ?? '').trim();
+        const isPairCorrect = chosenVal !== '' && chosenVal === expectedRight;
+        if (isLocked && isPairCorrect) matchedPairCount++;
+
+        const row = document.createElement('div');
+        row.className = 'matching-row';
+        if (isLocked) {
+          row.classList.add(isPairCorrect ? 'match-correct' : 'match-wrong');
+        } else if (examPending && hasAns && chosenVal) {
+          row.classList.add('match-selected');
+        }
+
+        const leftDiv = document.createElement('div');
+        leftDiv.className = 'matching-left';
+        leftDiv.innerHTML = `<span class="opt-letter" style="margin-right:8px;">${pIdx + 1}</span><span>${escapeHtml(pair.left)}</span>`;
+
+        const rightDiv = document.createElement('div');
+        rightDiv.className = 'matching-right';
+
+        const sel = document.createElement('select');
+        sel.setAttribute('aria-label', `Select match for ${pair.left}`);
+        const placeholderOpt = document.createElement('option');
+        placeholderOpt.value = '';
+        placeholderOpt.textContent = '— Select match —';
+        sel.appendChild(placeholderOpt);
+
+        rightPool.forEach(optText => {
+          const opt = document.createElement('option');
+          opt.value = optText;
+          opt.textContent = optText;
+          if (chosenVal === optText) opt.selected = true;
+          sel.appendChild(opt);
+        });
+
+        if (isLocked) {
+          sel.disabled = true;
+        } else {
+          sel.addEventListener('change', () => {
+            if (!draftInputs[itemIdx] || typeof draftInputs[itemIdx] !== 'object') {
+              draftInputs[itemIdx] = hasAns ? { ...picked } : {};
+            }
+            draftInputs[itemIdx][pIdx] = sel.value;
+          });
+        }
+        selects.push(sel);
+        rightDiv.appendChild(sel);
+
+        if (isLocked) {
+          const note = document.createElement('div');
+          note.className = 'matching-result-note';
+          note.textContent = isPairCorrect ? '✓ Matched' : `✗ Correct: ${expectedRight}`;
+          rightDiv.appendChild(note);
+        } else if (state.studyMode && !examPending) {
+          const hint = document.createElement('div');
+          hint.className = 'matching-result-note';
+          hint.style.color = 'var(--doom-glow)';
+          hint.textContent = `Key: ${expectedRight}`;
+          rightDiv.appendChild(hint);
+        }
+
+        row.appendChild(leftDiv);
+        row.appendChild(rightDiv);
+        grid.appendChild(row);
+      });
+
+      card.appendChild(grid);
+
+      if (!isLocked) {
+        const actionsDiv = document.createElement('div');
+        actionsDiv.className = 'matching-actions';
+        const matchBtn = document.createElement('button');
+        matchBtn.type = 'button';
+        matchBtn.className = 'btn-primary btn-sm';
+        matchBtn.textContent = examPending
+          ? (hasAns ? 'Update Matches' : 'Save Matches')
+          : 'Check Matches';
+        matchBtn.addEventListener('click', () => {
+          const matchMap = {};
+          for (let i = 0; i < selects.length; i++) {
+            const val = selects[i].value.trim();
+            if (!val) {
+              showToast('Please select a match for every item first.', 'info');
+              selects[i].focus();
+              return;
+            }
+            matchMap[i] = val;
+          }
+          delete draftInputs[itemIdx];
+          handleAnswer(itemIdx, matchMap);
+        });
+        actionsDiv.appendChild(matchBtn);
+        card.appendChild(actionsDiv);
+      }
+
+      if (isLocked) {
+        const feedbackDiv = document.createElement('div');
+        if (hasAns && isQuestionCorrect(q, picked)) {
+          feedbackDiv.className = 'q-feedback correct';
+          feedbackDiv.innerHTML = `✓ Correct! All ${pairs.length}/${pairs.length} pairs matched.${explanationHtml}`;
+        } else {
+          feedbackDiv.className = 'q-feedback wrong';
+          const prefix = hasAns
+            ? `✗ Incorrect (${matchedPairCount}/${pairs.length} pairs matched)`
+            : '✗ Unanswered';
+          feedbackDiv.innerHTML = `${prefix} — Review the correct pairs highlighted above.${explanationHtml}`;
+        }
+        card.appendChild(feedbackDiv);
+      }
+    } else {
+      // Default: Multiple Choice (MCQ)
+      optionOrder.forEach((origLetter, displayIdx) => {
+        const displayLetter = LETTERS[displayIdx];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'opt-btn';
+
+        if (examPending) {
+          if (picked === origLetter) btn.classList.add('opt-selected');
+        } else if (hasAns) {
+          btn.disabled = true;
+          if (origLetter === q.answer) btn.classList.add('opt-correct');
+          else if (origLetter === picked) btn.classList.add('opt-wrong');
+        } else if (examGraded) {
+          btn.disabled = true;
+          if (origLetter === q.answer) btn.classList.add('opt-correct');
+        } else if (state.studyMode && origLetter === q.answer) {
+          btn.classList.add('opt-correct');
+        }
+
+        btn.innerHTML = `<span class="opt-letter">${displayLetter}.</span><span>${escapeHtml(q.options?.[origLetter])}</span>`;
+        btn.addEventListener('click', () => handleAnswer(itemIdx, origLetter));
+        card.appendChild(btn);
+      });
+
+      if (!examPending && (hasAns || examGraded)) {
+        const feedbackDiv = document.createElement('div');
+        if (hasAns && isQuestionCorrect(q, picked)) {
+          feedbackDiv.className = 'q-feedback correct';
+          feedbackDiv.innerHTML = `✓ Correct!${explanationHtml}`;
+        } else {
+          const correctDispIdx = optionOrder.indexOf(q.answer);
+          const correctDispLetter = correctDispIdx >= 0 ? LETTERS[correctDispIdx] : q.answer;
+          const correctText = q.options?.[q.answer] ?? '';
+          feedbackDiv.className = 'q-feedback wrong';
+          const prefix = hasAns ? '✗ Incorrect' : '✗ Unanswered';
+          feedbackDiv.innerHTML = `${prefix} — Correct answer: <strong>${escapeHtml(correctDispLetter)}.</strong> ${escapeHtml(correctText)}${explanationHtml}`;
+        }
+        card.appendChild(feedbackDiv);
+      }
     }
 
     bodyEl.appendChild(card);
@@ -1411,16 +1975,24 @@ function scheduleAutoNext(items, itemIdx) {
   }, AUTO_NEXT_DELAY_MS);
 }
 
-function handleAnswer(itemIdx, origLetter) {
+function handleAnswer(itemIdx, answerVal) {
   if (isExamMode() && state.examSubmitted) return;
 
   const items = getActiveItems();
+  const answeredItem = items[itemIdx];
+  if (!answeredItem) return;
+
+  const normalizedVal =
+    answerVal && typeof answerVal === 'object' && !Array.isArray(answerVal)
+      ? { ...answerVal }
+      : answerVal;
 
   // Exam Simulation Mode (pre-submission): allow selecting & changing choice without leaking feedback
   if (isExamPending()) {
-    const wasUnanswered = !state.userAnswers[itemIdx];
+    const wasUnanswered = !isAnswerPresent(answeredItem.q, state.userAnswers[itemIdx]);
     clearAutoNextTimer();
-    state.userAnswers[itemIdx] = origLetter;
+    delete draftInputs[itemIdx];
+    state.userAnswers[itemIdx] = normalizedVal;
     saveQuizProgress();
     renderQuiz();
     if (wasUnanswered) {
@@ -1430,18 +2002,18 @@ function handleAnswer(itemIdx, origLetter) {
   }
 
   // Instant Study Feedback Mode
-  if (state.userAnswers[itemIdx]) return;
+  if (isAnswerPresent(answeredItem.q, state.userAnswers[itemIdx])) return;
   clearAutoNextTimer();
-  state.userAnswers[itemIdx] = origLetter;
+  delete draftInputs[itemIdx];
+  state.userAnswers[itemIdx] = normalizedVal;
 
-  const answeredItem = items[itemIdx];
-  if (answeredItem && origLetter === answeredItem.q.answer) {
+  if (isQuestionCorrect(answeredItem.q, normalizedVal)) {
     answerStreak++;
   } else {
     answerStreak = 0;
   }
 
-  const allAnswered = items.length > 0 && Object.keys(state.userAnswers).length === items.length;
+  const allAnswered = items.length > 0 && countAnsweredItems(items) === items.length;
 
   if (allAnswered) {
     stopQuizTimer();
@@ -1542,6 +2114,7 @@ export function initQuiz(onBackToLibrary) {
       setQuizOrderPreference('normal');
       setDrillMode(null);
       state.userAnswers = {};
+      draftInputs = {};
       state.currentQIndex = 0;
       state.quizItems = buildQuizItems(state.activeQuiz.questions || [], {
         shuffleQuestions: false,
@@ -1571,6 +2144,7 @@ export function initQuiz(onBackToLibrary) {
       setQuizOrderPreference('random');
       setDrillMode(null);
       state.userAnswers = {};
+      draftInputs = {};
       state.currentQIndex = 0;
       state.quizItems = buildQuizItems(state.activeQuiz.questions || [], {
         shuffleQuestions: true,
@@ -1621,6 +2195,7 @@ export function initQuiz(onBackToLibrary) {
         state.studyMode = false;
       }
       state.userAnswers = {};
+      draftInputs = {};
       state.currentQIndex = 0;
       clearQuizProgress();
       hideSummary();
@@ -1786,22 +2361,63 @@ export function initQuiz(onBackToLibrary) {
     });
   }
 
-  // Verbatim JSON Export (compatible with Creator Bulk JSON Paste)
+  // Verbatim JSON Export (compatible with Creator Bulk JSON Paste across all 4 question types)
   const exportJsonBtn = document.getElementById('btn-export-json');
   if (exportJsonBtn) {
     exportJsonBtn.addEventListener('click', () => {
       if (!state.activeQuiz) return;
-      const questions = (state.activeQuiz.questions || []).map((q, idx) => ({
-        number: q.number ?? (idx + 1),
-        question: q.question ?? '',
-        options: {
-          A: q.options?.A ?? '',
-          B: q.options?.B ?? '',
-          C: q.options?.C ?? '',
-          D: q.options?.D ?? ''
-        },
-        answer: q.answer ?? 'A'
-      }));
+      const questions = (state.activeQuiz.questions || []).map((q, idx) => {
+        const qType = getQuestionType(q);
+        const num = q.number ?? (idx + 1);
+        const baseText = q.question ?? '';
+        const expl = q.explanation ? { explanation: q.explanation } : {};
+
+        if (qType === 'true_false') {
+          return {
+            number: num,
+            type: 'true_false',
+            question: baseText,
+            answer: String(q.answer ?? 'TRUE').trim().toUpperCase(),
+            ...expl
+          };
+        }
+        if (qType === 'identification') {
+          const out = {
+            number: num,
+            type: 'identification',
+            question: baseText,
+            answer: q.answer ?? '',
+            ...expl
+          };
+          if (Array.isArray(q.acceptedAnswers) && q.acceptedAnswers.length > 0) {
+            out.acceptedAnswers = q.acceptedAnswers.slice();
+          }
+          return out;
+        }
+        if (qType === 'matching') {
+          return {
+            number: num,
+            type: 'matching',
+            question: baseText,
+            pairs: Array.isArray(q.pairs)
+              ? q.pairs.map(p => ({ left: p?.left ?? '', right: p?.right ?? '' }))
+              : [],
+            ...expl
+          };
+        }
+        return {
+          number: num,
+          question: baseText,
+          options: {
+            A: q.options?.A ?? '',
+            B: q.options?.B ?? '',
+            C: q.options?.C ?? '',
+            D: q.options?.D ?? ''
+          },
+          answer: q.answer ?? 'A',
+          ...expl
+        };
+      });
       const jsonStr = JSON.stringify(questions, null, 2);
       const blob = new Blob([jsonStr], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1814,7 +2430,7 @@ export function initQuiz(onBackToLibrary) {
     });
   }
 
-  // Standalone Offline HTML Export (XSS-safe escaping + Normal/Random Order + Study Mode + Reset)
+  // Standalone Offline HTML Export (XSS-safe escaping + All 4 Question Types + Normal/Random Order + Study Mode + Reset)
   const exportOfflineBtn = document.getElementById('btn-export-offline');
   if (exportOfflineBtn) {
     exportOfflineBtn.addEventListener('click', () => {
@@ -1840,14 +2456,29 @@ export function initQuiz(onBackToLibrary) {
         '.ctrl.danger{background:rgba(217,56,58,.15);border-color:rgba(217,56,58,.45);color:#fca5a5}',
         '.card{background:#141917;border:1px solid #2D3733;border-radius:12px;padding:18px;margin-bottom:14px}',
         '.q{font-weight:700;margin-bottom:10px;white-space:pre-wrap}',
+        '.qtag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#1C2320;border:1px solid #3B4944;color:#94A39D;margin-right:8px;vertical-align:middle}',
         'button.opt{display:block;width:100%;text-align:left;background:#1C2320;color:#E8ECEA;border:1px solid #2D3733;padding:11px 14px;border-radius:8px;margin-top:8px;cursor:pointer;font-size:15px;white-space:pre-wrap}',
         'button.opt:hover:not(:disabled){border-color:#1B6B4A}',
         'button.opt:disabled{cursor:default}',
         'button.opt.ok{background:rgba(46,204,113,.16);border-color:#2ECC71;color:#a7f3d0}',
         'button.opt.no{background:rgba(217,56,58,.18);border-color:#D9383A;color:#fecaca}',
+        '.tf-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}',
+        '.tf-grid button.opt{margin-top:0;text-align:center;font-weight:700;padding:14px}',
+        '.id-row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}',
+        '.id-in{flex:1 1 220px;background:#0B0E0D;color:#E8ECEA;border:1px solid #2D3733;border-radius:8px;padding:10px 12px;font-size:15px}',
+        '.id-in.ok{border-color:#2ECC71;background:rgba(46,204,113,.1);color:#a7f3d0}',
+        '.id-in.no{border-color:#D9383A;background:rgba(217,56,58,.12);color:#fecaca}',
+        '.m-grid{display:flex;flex-direction:column;gap:8px;margin-top:8px}',
+        '.m-row{display:grid;grid-template-columns:1.1fr 1fr;gap:10px;align-items:center;background:#1C2320;border:1px solid #2D3733;border-radius:8px;padding:10px 12px}',
+        '.m-row.ok{border-color:#2ECC71;background:rgba(46,204,113,.14)}',
+        '.m-row.no{border-color:#D9383A;background:rgba(217,56,58,.15)}',
+        '.m-sel{width:100%;background:#0B0E0D;color:#E8ECEA;border:1px solid #2D3733;border-radius:7px;padding:8px 10px;font-size:14px}',
+        '.m-note{font-size:12px;font-weight:600;margin-top:4px}',
+        '.m-act{display:flex;justify-content:flex-end;margin-top:10px}',
         '.fb{margin-top:10px;padding:8px 12px;border-radius:8px;font-size:13px;font-weight:600;white-space:pre-wrap}',
         '.fb.ok{background:rgba(46,204,113,.14);border:1px solid rgba(46,204,113,.38);color:#a7f3d0}',
         '.fb.no{background:rgba(217,56,58,.15);border:1px solid rgba(217,56,58,.42);color:#fecaca}',
+        '@media(max-width:600px){.m-row{grid-template-columns:1fr}.id-row button{width:100%}}',
         '</style></head><body>',
         '<div class="top">',
         `<h1>${escapeHtml(state.activeQuiz.title)}</h1>`,
@@ -1861,19 +2492,24 @@ export function initQuiz(onBackToLibrary) {
         '<div id="app"></div><script>',
         `const QS=${qJson};const L=['A','B','C','D'];let study=false,order='normal',items=[],ans={};`,
         'function fy(a){const r=a.slice();for(let i=r.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=r[i];r[i]=r[j];r[j]=t;}return r;}',
-        'function build(prev){const rnd=order==="random";const m=QS.map((q,i)=>({q,i,o:rnd?fy(L):L.slice()}));if(!rnd||m.length<=1)return m;const pf=prev&&prev.length?prev[0].i:null;let r=fy(m),k=0;while(k<12&&pf!==null&&r[0].i===pf){r=fy(m);k++;}if(pf!==null&&r[0].i===pf){const s=1+Math.floor(Math.random()*(r.length-1));const t=r[0];r[0]=r[s];r[s]=t;}return r;}',
+        'function qt(q){const t=typeof(q&&q.type)==="string"?q.type.trim().toLowerCase():"mcq";return (t==="true_false"||t==="identification"||t==="matching")?t:"mcq";}',
+        'function nid(s){return String(s==null?"":s).trim().toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}',
+        'function hasA(q,p){if(p==null)return false;const t=qt(q);if(t==="matching")return typeof p==="object"&&!Array.isArray(p)&&Object.keys(p).length>0;return String(p).trim().length>0;}',
+        'function isOk(q,p){if(!hasA(q,p))return false;const t=qt(q);if(t==="true_false")return String(p).trim().toUpperCase()===String(q.answer||"").trim().toUpperCase();if(t==="identification"){const np=nid(p);if(!np)return false;const acc=[q.answer].concat(Array.isArray(q.acceptedAnswers)?q.acceptedAnswers:[]);return acc.some(x=>nid(x)===np);}if(t==="matching"){const ps=Array.isArray(q.pairs)?q.pairs:[];return ps.length>0&&ps.every((pr,i)=>String((p[i]!=null?p[i]:p[String(i)])||"").trim()===String(pr.right||"").trim());}return p===q.answer;}',
+        'function shufIdx(n){const b=[];for(let i=0;i<n;i++)b.push(i);if(n<=1)return b;let r=fy(b),k=0;while(k<10&&r.every((v,i)=>v===i)){r=fy(b);k++;}if(r.every((v,i)=>v===i)){const t=r[0];r[0]=r[1];r[1]=t;}return r;}',
+        'function build(prev){const rnd=order==="random";const m=QS.map((q,i)=>{const t=qt(q);const o=t==="matching"?shufIdx(Array.isArray(q.pairs)?q.pairs.length:0):(t==="mcq"?(rnd?fy(L):L.slice()):[]);return {q,i,o};});if(!rnd||m.length<=1)return m;const pf=prev&&prev.length?prev[0].i:null;let r=fy(m),k=0;while(k<12&&pf!==null&&r[0].i===pf){r=fy(m);k++;}if(pf!==null&&r[0].i===pf){const s=1+Math.floor(Math.random()*(r.length-1));const t=r[0];r[0]=r[s];r[s]=t;}return r;}',
         'function syncBtns(){document.getElementById("btn-normal").className="ctrl"+(order==="normal"?" primary":"");document.getElementById("btn-random").className="ctrl"+(order==="random"?" gold":"");document.getElementById("btn-study").className="ctrl"+(study?" gold":"");document.getElementById("btn-study").textContent="Study Mode: "+(study?"ON":"OFF");}',
-        'function stats(){const t=items.length,a=Object.keys(ans).length,c=items.filter((x,i)=>ans[i]===x.q.answer).length;const acc=a>0?" ("+Math.round((c/a)*100)+"% accuracy)":"";document.getElementById("sc").textContent="Score: "+c+" / "+t+acc+" • Answered: "+a+" / "+t+" • "+(order==="random"?"Random Order":"Normal Order");}',
+        'function stats(){const t=items.length,a=items.filter((x,i)=>hasA(x.q,ans[i])).length,c=items.filter((x,i)=>isOk(x.q,ans[i])).length;const acc=a>0?" ("+Math.round((c/a)*100)+"% accuracy)":"";document.getElementById("sc").textContent="Score: "+c+" / "+t+acc+" • Answered: "+a+" / "+t+" • "+(order==="random"?"Random Order":"Normal Order");}',
+        'function addExpl(el,q){if(q&&q.explanation){const d=document.createElement("div");d.style.marginTop="5px";d.style.fontWeight="400";d.textContent=q.explanation;el.appendChild(d);}}',
         'function render(){const app=document.getElementById("app");app.innerHTML="";syncBtns();stats();',
         'if(!items.length){const e=document.createElement("div");e.className="card";e.textContent="This reviewer has no questions.";app.appendChild(e);return;}',
-        'items.forEach((it,idx)=>{const c=document.createElement("div");c.className="card";',
-        'const h=document.createElement("div");h.className="q";const num=order==="random"?(idx+1):(it.q.number!=null?it.q.number:(it.i+1));h.textContent=num+". "+(it.q.question||"");c.appendChild(h);',
-        'const picked=ans[idx];it.o.forEach((ol,di)=>{const b=document.createElement("button");b.type="button";b.className="opt";',
-        'b.textContent=L[di]+". "+((it.q.options&&it.q.options[ol])||"");',
-        'if(picked){b.disabled=true;if(ol===it.q.answer)b.classList.add("ok");else if(ol===picked)b.classList.add("no");}',
-        'else if(study&&ol===it.q.answer){b.classList.add("ok");}',
-        'b.onclick=()=>{if(ans[idx])return;ans[idx]=ol;render();};c.appendChild(b);});',
-        'if(picked){const fb=document.createElement("div");if(picked===it.q.answer){fb.className="fb ok";fb.textContent="✓ Correct!";}else{const ci=it.o.indexOf(it.q.answer);const cl=ci>=0?L[ci]:it.q.answer;const ct=(it.q.options&&it.q.options[it.q.answer])||"";fb.className="fb no";fb.textContent="✗ Incorrect — Correct answer: "+cl+". "+ct;}c.appendChild(fb);}',
+        'items.forEach((it,idx)=>{const q=it.q;const t=qt(q);const c=document.createElement("div");c.className="card";',
+        'const h=document.createElement("div");h.className="q";const num=order==="random"?(idx+1):(q.number!=null?q.number:(it.i+1));if(t==="mcq"){h.textContent=num+". "+(q.question||"");}else{const tg=document.createElement("span");tg.className="qtag";tg.textContent=t==="true_false"?"True / False":(t==="identification"?"Identification":"Matching");h.appendChild(tg);const qtSpan=document.createElement("span");qtSpan.textContent=num+". "+(q.question||"");h.appendChild(qtSpan);}c.appendChild(h);',
+        'const picked=ans[idx];const answered=hasA(q,picked);',
+        'if(t==="true_false"){const exp=String(q.answer||"").trim().toUpperCase();const g=document.createElement("div");g.className="tf-grid";["TRUE","FALSE"].forEach(v=>{const b=document.createElement("button");b.type="button";b.className="opt";b.textContent=v;if(answered){b.disabled=true;if(v===exp)b.classList.add("ok");else if(v===String(picked).toUpperCase())b.classList.add("no");}else if(study&&v===exp){b.classList.add("ok");}b.onclick=()=>{if(hasA(q,ans[idx]))return;ans[idx]=v;render();};g.appendChild(b);});c.appendChild(g);if(answered){const fb=document.createElement("div");const ok=isOk(q,picked);fb.className="fb "+(ok?"ok":"no");fb.textContent=ok?"✓ Correct!":"✗ Incorrect — Correct answer: "+exp;addExpl(fb,q);c.appendChild(fb);}}',
+        'else if(t==="identification"){const row=document.createElement("div");row.className="id-row";const inp=document.createElement("input");inp.type="text";inp.className="id-in";inp.placeholder="Type your answer...";if(answered){inp.value=String(picked);inp.disabled=true;inp.classList.add(isOk(q,picked)?"ok":"no");}const sub=function(){if(hasA(q,ans[idx]))return;const v=inp.value.trim();if(!v)return;ans[idx]=v;render();};inp.onkeydown=function(e){if(e.key==="Enter"){e.preventDefault();sub();}};row.appendChild(inp);if(!answered){const btn=document.createElement("button");btn.type="button";btn.className="ctrl primary";btn.textContent="Check Answer";btn.onclick=sub;row.appendChild(btn);}c.appendChild(row);if(study&&!answered){const sk=document.createElement("div");sk.className="fb ok";sk.textContent="Study Key: "+(q.answer||"");c.appendChild(sk);}if(answered){const fb=document.createElement("div");const ok=isOk(q,picked);fb.className="fb "+(ok?"ok":"no");fb.textContent=ok?"✓ Correct!":"✗ Incorrect — Expected answer: "+(q.answer||"");addExpl(fb,q);c.appendChild(fb);}}',
+        'else if(t==="matching"){const ps=Array.isArray(q.pairs)?q.pairs:[];const pool=it.o.map(ri=>(ps[ri]&&ps[ri].right)||"");const mg=document.createElement("div");mg.className="m-grid";const sels=[];let mc=0;ps.forEach((pr,pi)=>{const r=document.createElement("div");r.className="m-row";const ch=answered?String((picked[pi]!=null?picked[pi]:picked[String(pi)])||"").trim():"";const okp=answered&&ch===String(pr.right||"").trim();if(answered){if(okp)mc++;r.classList.add(okp?"ok":"no");}const ld=document.createElement("div");ld.textContent=(pi+1)+". "+(pr.left||"");const rd=document.createElement("div");const s=document.createElement("select");s.className="m-sel";const po=document.createElement("option");po.value="";po.textContent="— Select match —";s.appendChild(po);pool.forEach(rt=>{const o=document.createElement("option");o.value=rt;o.textContent=rt;if(ch===rt)o.selected=true;s.appendChild(o);});if(answered)s.disabled=true;sels.push(s);rd.appendChild(s);if(answered){const nt=document.createElement("div");nt.className="m-note";nt.textContent=okp?"✓ Matched":"✗ Correct: "+(pr.right||"");rd.appendChild(nt);}else if(study){const nt=document.createElement("div");nt.className="m-note";nt.style.color="#2ECC71";nt.textContent="Key: "+(pr.right||"");rd.appendChild(nt);}r.appendChild(ld);r.appendChild(rd);mg.appendChild(r);});c.appendChild(mg);if(!answered){const ad=document.createElement("div");ad.className="m-act";const mb=document.createElement("button");mb.type="button";mb.className="ctrl primary";mb.textContent="Check Matches";mb.onclick=function(){const mp={};for(let i=0;i<sels.length;i++){const v=sels[i].value.trim();if(!v){sels[i].focus();return;}mp[i]=v;}ans[idx]=mp;render();};ad.appendChild(mb);c.appendChild(ad);}if(answered){const fb=document.createElement("div");const ok=isOk(q,picked);fb.className="fb "+(ok?"ok":"no");fb.textContent=ok?"✓ Correct! All "+ps.length+"/"+ps.length+" pairs matched.":"✗ Incorrect ("+mc+"/"+ps.length+" pairs matched)";addExpl(fb,q);c.appendChild(fb);}}',
+        'else{it.o.forEach((ol,di)=>{const b=document.createElement("button");b.type="button";b.className="opt";b.textContent=L[di]+". "+((q.options&&q.options[ol])||"");if(answered){b.disabled=true;if(ol===q.answer)b.classList.add("ok");else if(ol===picked)b.classList.add("no");}else if(study&&ol===q.answer){b.classList.add("ok");}b.onclick=()=>{if(ans[idx])return;ans[idx]=ol;render();};c.appendChild(b);});if(answered){const fb=document.createElement("div");if(picked===q.answer){fb.className="fb ok";fb.textContent="✓ Correct!";}else{const ci=it.o.indexOf(q.answer);const cl=ci>=0?L[ci]:q.answer;const ct=(q.options&&q.options[q.answer])||"";fb.className="fb no";fb.textContent="✗ Incorrect — Correct answer: "+cl+". "+ct;}addExpl(fb,q);c.appendChild(fb);}}',
         'app.appendChild(c);});}',
         'document.getElementById("btn-normal").onclick=function(){if(order==="normal")return;order="normal";ans={};items=build(null);render();};',
         'document.getElementById("btn-random").onclick=function(){const prev=items;order="random";ans={};items=build(prev);render();};',
@@ -1900,6 +2536,7 @@ export function initQuiz(onBackToLibrary) {
       clearAutoNextTimer();
       stopQuizTimer();
       pendingReportContext = null;
+      draftInputs = {};
     });
   }
 
@@ -1950,11 +2587,12 @@ export function initQuiz(onBackToLibrary) {
       }
 
       if (e.key === 'Enter' || e.key === ' ') {
+        const currentItem = items[state.currentQIndex];
         const isInteractiveButton = active &&
           active.tagName === 'BUTTON' &&
           !active.disabled &&
           !active.classList.contains('opt-btn');
-        if (!isInteractiveButton && state.userAnswers[state.currentQIndex]) {
+        if (!isInteractiveButton && currentItem && isAnswerPresent(currentItem.q, state.userAnswers[state.currentQIndex])) {
           e.preventDefault();
           clearAutoNextTimer();
           if (state.currentQIndex < items.length - 1) {
@@ -1974,9 +2612,29 @@ export function initQuiz(onBackToLibrary) {
       }
 
       const lower = e.key.toLowerCase();
+      const itemIdx = state.currentQIndex;
+      const item = items[itemIdx];
+      const qType = item ? getQuestionType(item.q) : 'mcq';
+      const canAnswerNow =
+        item &&
+        !(isExamMode() && state.examSubmitted) &&
+        (isExamPending() || !isAnswerPresent(item.q, state.userAnswers[itemIdx]));
+
+      // True / False keyboard shortcuts: T/1 -> TRUE, F/2 -> FALSE (when answerable)
+      if (qType === 'true_false' && canAnswerNow) {
+        if (lower === 't' || lower === '1') {
+          e.preventDefault();
+          handleAnswer(itemIdx, 'TRUE');
+          return;
+        }
+        if (lower === 'f' || lower === '2') {
+          e.preventDefault();
+          handleAnswer(itemIdx, 'FALSE');
+          return;
+        }
+      }
 
       if (lower === 'f') {
-        const item = items[state.currentQIndex];
         if (item) {
           e.preventDefault();
           toggleFlagForOrigIndex(item.origIndex);
@@ -1984,11 +2642,7 @@ export function initQuiz(onBackToLibrary) {
         return;
       }
 
-      if (Object.prototype.hasOwnProperty.call(keyToOptionIdx, lower)) {
-        const itemIdx = state.currentQIndex;
-        if (isExamMode() && state.examSubmitted) return;
-        if (!isExamPending() && state.userAnswers[itemIdx]) return;
-        const item = items[itemIdx];
+      if (qType === 'mcq' && canAnswerNow && Object.prototype.hasOwnProperty.call(keyToOptionIdx, lower)) {
         const optionOrder = getOptionOrder(item);
         const origLetter = optionOrder[keyToOptionIdx[lower]];
         if (origLetter) {

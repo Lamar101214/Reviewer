@@ -1,10 +1,13 @@
 import { api, escapeHtml, showToast } from './api.js';
 import { state } from './state.js';
 import { openQuizById } from './quiz.js';
-import { openUnlockModal } from './library.js';
+import {
+  openUnlockModal,
+  renderCreatorMetaHtml,
+  formatQuestionTypeBadge,
+  isValidSavedAnswer
+} from './library.js';
 import { openSectionManager } from './sections.js';
-
-const VALID_ANSWER_LETTERS = new Set(['A', 'B', 'C', 'D']);
 
 let navigateFn = null;
 let initialized = false;
@@ -25,7 +28,7 @@ function getSavedProgressInfo(userId, rev) {
     let answered = 0;
     for (const [idxKey, val] of Object.entries(saved.userAnswers)) {
       const idx = Number(idxKey);
-      if (Number.isInteger(idx) && idx >= 0 && idx < total && VALID_ANSWER_LETTERS.has(val)) {
+      if (Number.isInteger(idx) && idx >= 0 && idx < total && isValidSavedAnswer(val)) {
         answered++;
       }
     }
@@ -154,7 +157,9 @@ function buildContinueCards(data) {
     recommended,
     Array.isArray(state.sectionReviewers) ? state.sectionReviewers : [],
     Array.isArray(state.distributedReviewers) ? state.distributedReviewers : [],
-    Array.isArray(state.myReviewers) ? state.myReviewers : []
+    Array.isArray(state.myReviewers) ? state.myReviewers : [],
+    Array.isArray(state.publicReviewers) ? state.publicReviewers : [],
+    Array.isArray(state.sharedReviewers) ? state.sharedReviewers : []
   ];
 
   // Collect all unique known reviewers to detect local in-progress progress accurately
@@ -246,6 +251,9 @@ function renderContinueGrid(data) {
       const qCount = Number(rev.questionCount) || 0;
 
       const badges = [];
+      if (rev.isHidden) {
+        badges.push('<span class="badge badge-hidden-draft">HIDDEN DRAFT</span>');
+      }
       if (rev.isPinned) {
         badges.push('<span class="badge badge-admin">📌 Pinned</span>');
       }
@@ -253,11 +261,27 @@ function renderContinueGrid(data) {
         badges.push(`<span class="badge badge-user">${escapeHtml(rev.sectionName)}</span>`);
       } else if (rev.isDistributed) {
         badges.push('<span class="badge badge-admin">Vault</span>');
+      } else if (rev.visibility === 'public') {
+        badges.push('<span class="badge badge-visibility badge-visibility-public">Public</span>');
+      } else if (rev.visibility === 'code') {
+        badges.push('<span class="badge badge-visibility badge-visibility-code">Code-Shared</span>');
       } else {
         badges.push('<span class="badge badge-private">Personal</span>');
       }
-      if (rev.category && rev.category !== 'General') {
+      const assessmentType = String(rev.assessmentType || '').trim();
+      if (
+        rev.category &&
+        rev.category !== 'General' &&
+        rev.category.toLowerCase() !== assessmentType.toLowerCase()
+      ) {
         badges.push(`<span class="badge badge-private">${escapeHtml(rev.category)}</span>`);
+      }
+      if (assessmentType) {
+        badges.push(`<span class="badge badge-visibility">${escapeHtml(assessmentType.toUpperCase())}</span>`);
+      }
+      const qTypeLabel = formatQuestionTypeBadge(rev.questionTypes);
+      if (qTypeLabel) {
+        badges.push(`<span class="badge badge-user">${escapeHtml(qTypeLabel)}</span>`);
       }
       if (progress) {
         badges.push(`<span class="badge badge-user">In Progress: ${progress.answered}/${progress.total}</span>`);
@@ -290,6 +314,7 @@ function renderContinueGrid(data) {
             </div>
             <div class="card-title">${safeTitle}</div>
             <div class="card-meta">${safeSubject} • ${qCount} Question${qCount === 1 ? '' : 's'}</div>
+            <div class="card-meta card-creator-meta" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:4px;">${renderCreatorMetaHtml(rev)}</div>
             <div class="mastery-wrap">
               <div class="mastery-bar" aria-label="Mastery ${bestPct}%">
                 <div class="mastery-bar-fill" style="width:${bestPct}%;"></div>

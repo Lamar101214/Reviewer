@@ -32,15 +32,54 @@ function isPlainObject(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
+const VALID_ASSESSMENT_TYPES = ['Exam', 'Quiz', 'Practice'];
+const VALID_VISIBILITIES = ['private', 'code', 'public'];
+
 function normalizeReviewer(reviewer) {
   if (!isPlainObject(reviewer)) return reviewer;
+
+  const sectionId = reviewer.sectionId ?? null;
+  const category =
+    typeof reviewer.category === 'string' && reviewer.category.trim()
+      ? reviewer.category.trim()
+      : 'General';
+
+  let assessmentType;
+  if (typeof reviewer.assessmentType === 'string') {
+    const matched = VALID_ASSESSMENT_TYPES.find(
+      (t) => t.toLowerCase() === reviewer.assessmentType.trim().toLowerCase()
+    );
+    if (matched) assessmentType = matched;
+  }
+  if (!assessmentType) {
+    assessmentType =
+      category === 'Quiz' ? 'Quiz' : category === 'Practice' ? 'Practice' : 'Exam';
+  }
+
+  let visibility;
+  if (typeof reviewer.visibility === 'string') {
+    const lowerVis = reviewer.visibility.trim().toLowerCase();
+    if (VALID_VISIBILITIES.includes(lowerVis)) {
+      visibility = lowerVis;
+    }
+  }
+  if (!visibility) {
+    visibility = !sectionId && reviewer.isDistributed ? 'code' : 'private';
+  }
+
+  const shareCode =
+    typeof reviewer.shareCode === 'string' && reviewer.shareCode.trim()
+      ? reviewer.shareCode.trim().toUpperCase()
+      : null;
+
   return {
     ...reviewer,
-    sectionId: reviewer.sectionId ?? null,
-    category:
-      typeof reviewer.category === 'string' && reviewer.category.trim()
-        ? reviewer.category
-        : 'General',
+    sectionId,
+    category,
+    assessmentType,
+    visibility,
+    isHidden: Boolean(reviewer.isHidden),
+    shareCode,
     isPinned: Boolean(reviewer.isPinned)
   };
 }
