@@ -3,7 +3,17 @@ const TRACKS = [
   { title: 'Cold Shoulder', artist: 'Drake', src: '/audio/ColdShoulder.mp3' },
   { title: 'Faded Off', artist: 'Hev Abi', src: '/audio/FadedOff.mp3' },
   { title: 'Scientist & Engineer', artist: 'Killer Mike', src: '/audio/Scientist&Engineer.mp3' },
-  { title: 'Hong Kong', artist: 'The Weeknd', src: '/audio/HK.mp3' }
+  { title: 'Hong Kong', artist: 'The Weeknd', src: '/audio/HK.mp3' },
+  { title: 'Ice Coffee or Mango Shake', artist: 'Hev Abi', src: '/audio/IceCoffeeOrMangoShake.mp3' },
+  { title: 'Summer Crush', artist: 'HELMERRY', src: '/audio/SummerCrush.mp3' },
+  { title: 'Residuals', artist: 'Chris Brown', src: '/audio/Residuals.mp3' },
+  { title: 'We On Go', artist: 'BIA', src: '/audio/WeOnGo.mp3' },
+  { title: 'Cinderella', artist: 'Mac Miller', src: '/audio/Cinderella.mp3' },
+  { title: 'Luther', artist: 'Kendrick Lamar', src: '/audio/Luther.mp3' },
+  { title: 'Nokia', artist: 'Drake', src: '/audio/Nokia`.mp3' },
+  { title: 'Timeless', artist: 'The Weeknd', src: '/audio/Timeless.mp3' },
+  { title: 'City Girls', artist: 'Chris Brown', src: '/audio/CityGirls.mp3' },
+  { title: 'Para Sa Streets', artist: 'Hev Abi', src: '/audio/ParaSaStreets.mp3' }
 ];
 
 const STORAGE_KEY_VOLUME = 'syntax3b_player_volume';
