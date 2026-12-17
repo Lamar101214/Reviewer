@@ -3654,10 +3654,17 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
 }
 
 .mp-info {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 140px;
+  cursor: grab;
+  touch-action: none; /* prevents page scroll while dragging on mobile */
+}
+
+.music-player.is-dragging .mp-info {
+  cursor: grabbing;
+}
+
+.music-player.is-dragging {
+  transition: none;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.65);
 }
 
 .mp-disc {
