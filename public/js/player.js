@@ -35,6 +35,9 @@ export function initMusicPlayer() {
   if (!player || !audio || TRACKS.length === 0) return;
 
   let currentIndex = 0;
+  let consecutiveErrors = 0;
+  let skipDirection = 1;
+  let wantsPlay = false;
   let isDragging = false;
   let offsetX = 0;
   let offsetY = 0;
@@ -62,32 +65,36 @@ export function initMusicPlayer() {
     currentIndex = (index + TRACKS.length) % TRACKS.length;
     const track = TRACKS[currentIndex];
     audio.src = track.src;
-    titleEl.textContent = track.title;
-    artistEl.textContent = track.artist;
+    if (titleEl) titleEl.textContent = track.title;
+    if (artistEl) artistEl.textContent = track.artist;
   }
 
   function updatePlayUI(isPlaying) {
-    playBtn.textContent = isPlaying ? '⏸' : '▶';
-    discEl.classList.toggle('is-spinning', isPlaying);
+    if (playBtn) playBtn.textContent = isPlaying ? '⏸' : '▶';
+    if (discEl) discEl.classList.toggle('is-spinning', isPlaying);
   }
 
-  // Restore saved volume
+  // Restore saved volume safely (clamped to [0, 1])
   try {
     const savedVol = localStorage.getItem(STORAGE_KEY_VOLUME);
-    if (savedVol !== null) {
-      audio.volume = Number(savedVol);
-      volumeEl.value = savedVol;
+    if (savedVol !== null && savedVol.trim() !== '') {
+      const parsedVol = Number(savedVol);
+      const safeVol = Number.isFinite(parsedVol) ? clamp(parsedVol, 0, 1) : 0.5;
+      audio.volume = safeVol;
+      if (volumeEl) volumeEl.value = String(safeVol);
     } else {
       audio.volume = 0.5;
+      if (volumeEl) volumeEl.value = '0.5';
     }
   } catch {
     audio.volume = 0.5;
+    if (volumeEl) volumeEl.value = '0.5';
   }
 
   // Restore saved position
   try {
     const savedPos = JSON.parse(localStorage.getItem(STORAGE_KEY_POSITION));
-    if (savedPos && typeof savedPos.x === 'number' && typeof savedPos.y === 'number') {
+    if (savedPos && Number.isFinite(savedPos.x) && Number.isFinite(savedPos.y)) {
       applyPosition(savedPos.x, savedPos.y);
     }
   } catch {
@@ -104,7 +111,9 @@ export function initMusicPlayer() {
     offsetY = e.clientY - rect.top;
 
     player.classList.add('is-dragging');
-    player.setPointerCapture(e.pointerId);
+    if (typeof player.setPointerCapture === 'function') {
+      player.setPointerCapture(e.pointerId);
+    }
   });
 
   player.addEventListener('pointermove', (e) => {
@@ -117,7 +126,11 @@ export function initMusicPlayer() {
     isDragging = false;
     player.classList.remove('is-dragging');
 
-    if (e.pointerId !== undefined && player.hasPointerCapture(e.pointerId)) {
+    if (
+      e.pointerId !== undefined &&
+      typeof player.hasPointerCapture === 'function' &&
+      player.hasPointerCapture(e.pointerId)
+    ) {
       player.releasePointerCapture(e.pointerId);
     }
 
@@ -142,53 +155,98 @@ export function initMusicPlayer() {
     }
   });
 
-  playBtn.addEventListener('click', () => {
-    if (audio.paused) {
-      audio.play().catch(() => {});
-    } else {
-      audio.pause();
-    }
-  });
+  if (playBtn) {
+    playBtn.addEventListener('click', () => {
+      if (audio.paused) {
+        wantsPlay = true;
+        consecutiveErrors = 0;
+        skipDirection = 1;
+        if (audio.error) audio.load();
+        audio.play().catch(() => {});
+      } else {
+        wantsPlay = false;
+        audio.pause();
+      }
+    });
+  }
 
-  prevBtn.addEventListener('click', () => {
-    const wasPlaying = !audio.paused;
-    loadTrack(currentIndex - 1);
-    if (wasPlaying) audio.play().catch(() => {});
-  });
+  if (prevBtn) {
+    prevBtn.addEventListener('click', () => {
+      const wasPlaying = wantsPlay || !audio.paused;
+      skipDirection = -1;
+      consecutiveErrors = 0;
+      wantsPlay = wasPlaying;
+      loadTrack(currentIndex - 1);
+      if (wasPlaying) audio.play().catch(() => {});
+    });
+  }
 
-  nextBtn.addEventListener('click', () => {
-    const wasPlaying = !audio.paused;
-    loadTrack(currentIndex + 1);
-    if (wasPlaying) audio.play().catch(() => {});
-  });
+  if (nextBtn) {
+    nextBtn.addEventListener('click', () => {
+      const wasPlaying = wantsPlay || !audio.paused;
+      skipDirection = 1;
+      consecutiveErrors = 0;
+      wantsPlay = wasPlaying;
+      loadTrack(currentIndex + 1);
+      if (wasPlaying) audio.play().catch(() => {});
+    });
+  }
 
   audio.addEventListener('play', () => updatePlayUI(true));
   audio.addEventListener('pause', () => updatePlayUI(false));
+  audio.addEventListener('canplay', () => {
+    consecutiveErrors = 0;
+  });
+  audio.addEventListener('playing', () => {
+    consecutiveErrors = 0;
+  });
+  audio.addEventListener('error', () => {
+    consecutiveErrors += 1;
+    if (consecutiveErrors >= TRACKS.length) {
+      wantsPlay = false;
+      updatePlayUI(false);
+      return;
+    }
+    const shouldResume = wantsPlay || !audio.paused;
+    loadTrack(currentIndex + skipDirection);
+    if (shouldResume) {
+      audio.play().catch(() => {});
+    }
+  });
   audio.addEventListener('ended', () => {
+    skipDirection = 1;
+    consecutiveErrors = 0;
+    wantsPlay = true;
     loadTrack(currentIndex + 1);
     audio.play().catch(() => {});
   });
 
-  volumeEl.addEventListener('input', (e) => {
-    const val = Number(e.target.value);
-    audio.volume = val;
-    try {
-      localStorage.setItem(STORAGE_KEY_VOLUME, String(val));
-    } catch {
-      // Ignore storage errors
-    }
-  });
+  if (volumeEl) {
+    volumeEl.addEventListener('input', (e) => {
+      const parsed = Number(e.target.value);
+      if (!Number.isFinite(parsed)) return;
+      const val = clamp(parsed, 0, 1);
+      audio.volume = val;
+      try {
+        localStorage.setItem(STORAGE_KEY_VOLUME, String(val));
+      } catch {
+        // Ignore storage errors
+      }
+    });
+  }
 
-  toggleBtn.addEventListener('click', () => {
-    const minimized = player.classList.toggle('is-minimized');
-    toggleBtn.textContent = minimized ? '+' : '—';
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      const minimized = player.classList.toggle('is-minimized');
+      toggleBtn.textContent = minimized ? '+' : '—';
 
-    // Re-clamp so expanding never pushes it off-screen
-    if (player.style.left && player.style.top) {
-      const rect = player.getBoundingClientRect();
-      applyPosition(rect.left, rect.top);
-    }
-  });
+      // Re-clamp so expanding never pushes it off-screen
+      if (player.style.left && player.style.top) {
+        const rect = player.getBoundingClientRect();
+        applyPosition(rect.left, rect.top);
+      }
+    });
+  }
 
   loadTrack(0);
 }

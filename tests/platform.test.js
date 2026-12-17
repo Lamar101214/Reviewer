@@ -993,7 +993,7 @@ describe('Multi-Section Platform Integration & Security Suite', () => {
   });
 });
 
-describe('f. Supabase Schema, Migration Script & 11-Module Frontend Integrity', () => {
+describe('f. Supabase Schema, Migration Script & 12-Module Frontend Integrity', () => {
   it('storage/supabase-schema.sql defines all 11 normalized tables, app_state compatibility, ON DELETE SET NULL, and required indexes', () => {
     const schemaPath = path.join(ROOT_DIR, 'storage', 'supabase-schema.sql');
     assert.ok(fs.existsSync(schemaPath), 'storage/supabase-schema.sql must exist');
@@ -1104,7 +1104,7 @@ describe('f. Supabase Schema, Migration Script & 11-Module Frontend Integrity', 
     assert.equal(skipped.user_sessions_expired, 1);
   });
 
-  it('all 11 public/js/*.js ES modules parse cleanly with zero broken imports and zero missing DOM IDs in public/index.html', () => {
+  it('all 12 public/js/*.js ES modules parse cleanly with zero broken imports and zero missing DOM IDs in public/index.html', () => {
     const publicJsDir = path.join(ROOT_DIR, 'public', 'js');
     const jsFiles = fs.readdirSync(publicJsDir).filter((f) => f.endsWith('.js')).sort();
 
@@ -1117,11 +1117,12 @@ describe('f. Supabase Schema, Migration Script & 11-Module Frontend Integrity', 
       'leaderboard.js',
       'library.js',
       'main.js',
+      'player.js',
       'quiz.js',
       'sections.js',
       'state.js'
     ];
-    assert.deepEqual(jsFiles, expectedModules, `Expected exactly all 11 ES modules, got: ${JSON.stringify(jsFiles)}`);
+    assert.deepEqual(jsFiles, expectedModules, `Expected exactly all 12 ES modules, got: ${JSON.stringify(jsFiles)}`);
 
     for (const file of jsFiles) {
       const fullPath = path.join(publicJsDir, file);

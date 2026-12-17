@@ -471,6 +471,9 @@ label {
   margin-bottom: 28px;
   max-width: 540px;
 }
+.landing-hero .hero-desc:last-child {
+  margin-bottom: 0;
+}
 
 .feature-pills {
   display: grid;
@@ -3640,7 +3643,8 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
   position: fixed;
   right: 78px;
   bottom: 22px;
-  z-index: 900;
+  z-index: 80;
+  max-width: calc(100vw - 16px);
   display: flex;
   align-items: center;
   gap: 14px;
@@ -3654,8 +3658,16 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
 }
 
 .mp-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
   cursor: grab;
   touch-action: none; /* prevents page scroll while dragging on mobile */
+}
+
+.mp-meta {
+  min-width: 0;
 }
 
 .music-player.is-dragging .mp-info {
@@ -3688,11 +3700,19 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
   font-size: 0.85rem;
   font-weight: 700;
   line-height: 1.2;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mp-artist {
   font-size: 0.72rem;
   color: #8ba599;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mp-controls,
@@ -3700,6 +3720,7 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .mp-btn {
@@ -3740,4 +3761,30 @@ main.container:has(#view-quiz:not(.hidden)) #workspace-tabs {
 
 .music-player.is-minimized .mp-info {
   min-width: auto;
+}
+
+@media (max-width: 640px) {
+  .music-player {
+    right: 12px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .mp-info {
+    gap: 8px;
+  }
+  .mp-title,
+  .mp-artist {
+    max-width: 105px;
+  }
+  .mp-btn {
+    min-height: 30px;
+  }
+  .mp-btn-sm {
+    min-height: 24px;
+  }
+  #mp-volume {
+    width: 52px;
+    min-height: 0;
+  }
 }

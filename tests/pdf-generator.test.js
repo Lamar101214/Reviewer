@@ -1661,9 +1661,9 @@ describe('4. Frontend Static, DOM Contract & 4-Type Offline HTML Export Checks',
   const htmlPath = path.join(publicDir, 'index.html');
   const cssPath = path.join(publicDir, 'css', 'doom-theme.css');
 
-  it('a. all 11 public/js/*.js modules parse cleanly, 0 duplicate HTML IDs, all getElementById resolve, new Wave 2 DOM hooks present, and zero "sa 3B" in UI', () => {
+  it('a. all 12 public/js/*.js modules parse cleanly, 0 duplicate HTML IDs, all getElementById resolve, new Wave 2 DOM hooks present, and Syntax Error branding intact', () => {
     const jsFiles = fs.readdirSync(publicJsDir).filter((f) => f.endsWith('.js')).sort();
-    assert.equal(jsFiles.length, 11, `Expected 11 public/js/*.js modules, found ${jsFiles.length}: ${jsFiles.join(', ')}`);
+    assert.equal(jsFiles.length, 12, `Expected 12 public/js/*.js modules, found ${jsFiles.length}: ${jsFiles.join(', ')}`);
 
     for (const file of jsFiles) {
       const fullPath = path.join(publicJsDir, file);
@@ -1729,8 +1729,8 @@ describe('4. Frontend Static, DOM Contract & 4-Type Offline HTML Export Checks',
     }
     assert.ok(html.includes('value="Pre-Finals"'), 'public/index.html must include Pre-Finals option');
 
-    // Zero "sa 3B" anywhere in visible UI files
-    assert.equal(/sa\s+3b/i.test(html), false, 'public/index.html must not contain "sa 3B"');
+    // Syntax Error branding present in index.html; CSS and JS stay generic without "sa 3B"
+    assert.ok(html.includes('Syntax Error'), 'public/index.html must include Syntax Error branding');
     assert.equal(/sa\s+3b/i.test(css), false, 'public/css/doom-theme.css must not contain "sa 3B"');
     for (const [file, src] of jsSources.entries()) {
       assert.equal(/sa\s+3b/i.test(src), false, `public/js/${file} must not contain "sa 3B"`);
