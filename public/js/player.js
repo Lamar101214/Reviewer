@@ -14,7 +14,7 @@ const TRACKS = [
   { title: 'Timeless', artist: 'The Weeknd', src: '/audio/Timeless.mp3' },
   { title: 'City Girls', artist: 'Chris Brown', src: '/audio/CityGirls.mp3' },
   { title: 'Para Sa Streets', artist: 'Hev Abi', src: '/audio/ParaSaStreet.mp3' },
-  { title: 'Aint in La', artist: 'Adela', src: '/audio/AintinLa.mp3' }
+  { title: 'Aint in La', artist: 'Adela', src: '/audio/AintinLA.mp3' }
 ];
 
 const STORAGE_KEY_VOLUME = 'syntax3b_player_volume';
