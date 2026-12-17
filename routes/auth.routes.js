@@ -64,7 +64,10 @@ router.get('/session', (req, res) => {
   const db = loadDB();
   const settings = {
     allowUserSectionCreation: db.settings?.allowUserSectionCreation !== false,
-    maxSectionsPerUser: db.settings?.maxSectionsPerUser || 5
+    maxSectionsPerUser: db.settings?.maxSectionsPerUser || 5,
+    requireAccountApproval: Boolean(db.settings?.requireAccountApproval),
+    globalAnnouncement:
+      typeof db.settings?.globalAnnouncement === 'string' ? db.settings.globalAnnouncement : ''
   };
 
   if (!req.session || !req.session.userId) {
@@ -148,36 +151,47 @@ router.post('/auth/register', registerLimiter, async (req, res) => {
 
     const passwordHash = await bcrypt.hash(rawPassword, 10);
 
-    const newUser = await updateDB((draft) => {
+    const { created: newUser, pendingApproval } = await updateDB((draft) => {
       if (draft.users.some(u => u.username === cleanUsername)) {
         const err = new Error('Username is already taken.');
         err.status = 409;
         throw err;
       }
 
+      const requireApproval = Boolean(draft.settings?.requireAccountApproval);
       const created = {
         id: 'usr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
         username: cleanUsername,
         displayName: cleanDisplay,
         passwordHash,
         role: 'user',
-        status: 'approved', // Admin can suspend, demote, or moderate accounts anytime
+        status: requireApproval ? 'pending' : 'approved',
         createdAt: new Date().toISOString()
       };
 
       draft.users.push(created);
-      return created;
+      return { created, pendingApproval: requireApproval };
     });
+
+    const userPayload = {
+      id: newUser.id,
+      username: newUser.username,
+      displayName: newUser.displayName,
+      role: newUser.role,
+      status: newUser.status
+    };
+
+    if (pendingApproval) {
+      return res.status(201).json({
+        user: userPayload,
+        pendingApproval: true,
+        message: 'Account created! Waiting for Administrator approval before sign-in.'
+      });
+    }
 
     await regenerateSession(req, newUser.id);
     res.status(201).json({
-      user: {
-        id: newUser.id,
-        username: newUser.username,
-        displayName: newUser.displayName,
-        role: newUser.role,
-        status: newUser.status
-      }
+      user: userPayload
     });
   } catch (err) {
     const status = err.status || 500;

@@ -506,6 +506,10 @@ router.get('/', requireAuth, (req, res) => {
       displayName: user.displayName,
       role: user.role
     },
+    globalAnnouncement:
+      db.settings && typeof db.settings.globalAnnouncement === 'string'
+        ? db.settings.globalAnnouncement
+        : '',
     sections,
     pendingSectionsCount,
     activeSectionId,

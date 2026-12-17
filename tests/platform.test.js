@@ -201,6 +201,7 @@ describe('Multi-Section Platform Integration & Security Suite', () => {
   let baseUrl = '';
 
   let adminCookie = '';
+  let adminUserId = '';
   let officer3BCookie = '';
   let officer3BId = '';
   let studentACookie = '';
@@ -239,6 +240,7 @@ describe('Multi-Section Platform Integration & Security Suite', () => {
     assert.equal(adminLogin.status, 200);
     assert.equal(adminLogin.json.user.role, 'admin');
     adminCookie = adminLogin.cookieInfo.pair;
+    adminUserId = adminLogin.json.user.id;
 
     // 2. Register users: 3B Officer, Student A, 2A Creator, Student B (outsider), Student C (3B classmate)
     const regOfficer = await apiFetch(baseUrl, '/api/auth/register', {
@@ -980,7 +982,9 @@ describe('Multi-Section Platform Integration & Security Suite', () => {
     assert.ok(backup.sections.some((s) => s.id === sec3B.id && s.name === 'BSIT 3B'));
     assert.deepEqual(backup.settings, {
       allowUserSectionCreation: true,
-      maxSectionsPerUser: 5
+      maxSectionsPerUser: 5,
+      requireAccountApproval: false,
+      globalAnnouncement: ''
     });
     assert.ok(backup.stats.sectionCount >= 1);
     assert.ok(backup.stats.sectionMemberCount >= 1);
@@ -1214,9 +1218,474 @@ describe('Multi-Section Platform Integration & Security Suite', () => {
     assert.equal(prevDrill.canOpen, true);
     assert.ok(typeof prevDrill.completedAt === 'string' && prevDrill.completedAt.length > 0);
   });
+
+  it('e4. Sovereign Admin Broadcast, Account Approval Gate, Approve-All, Direct User Creation, Password Reset & XP Reset', async () => {
+    const broadcastMsg = 'Finals week starts Monday! Check pinned reviewers and try Timed Exam Sim.';
+
+    // 1. Non-admin cannot update settings (403); Admin enables requireAccountApproval + globalAnnouncement
+    const nonAdminPatch = await apiFetch(baseUrl, '/api/admin/settings', {
+      method: 'PATCH',
+      cookie: studentACookie,
+      body: { globalAnnouncement: 'Unauthorized broadcast', requireAccountApproval: true }
+    });
+    assert.equal(nonAdminPatch.status, 403);
+
+    const enableGateAndBroadcast = await apiFetch(baseUrl, '/api/admin/settings', {
+      method: 'PATCH',
+      cookie: adminCookie,
+      body: {
+        globalAnnouncement: broadcastMsg,
+        requireAccountApproval: true
+      }
+    });
+    assert.equal(enableGateAndBroadcast.status, 200);
+    assert.equal(enableGateAndBroadcast.json.settings.globalAnnouncement, broadcastMsg);
+    assert.equal(enableGateAndBroadcast.json.settings.requireAccountApproval, true);
+
+    // Verify reflected in GET /api/dashboard and GET /api/session
+    const dashWithBroadcast = await apiFetch(baseUrl, '/api/dashboard', { cookie: studentACookie });
+    assert.equal(dashWithBroadcast.status, 200);
+    assert.equal(dashWithBroadcast.json.globalAnnouncement, broadcastMsg);
+
+    const sessionWithSettings = await apiFetch(baseUrl, '/api/session', { cookie: studentACookie });
+    assert.equal(sessionWithSettings.status, 200);
+    assert.equal(sessionWithSettings.json.settings.globalAnnouncement, broadcastMsg);
+    assert.equal(sessionWithSettings.json.settings.requireAccountApproval, true);
+
+    // 2. Register while requireAccountApproval === true -> 201 { pendingApproval: true, user: { status: 'pending' } } without auto-login
+    const regPending1 = await apiFetch(baseUrl, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        username: 'pending_student_1',
+        displayName: 'Pending Student One',
+        password: 'PendingPass123!'
+      }
+    });
+    assert.equal(regPending1.status, 201);
+    assert.equal(regPending1.json.pendingApproval, true);
+    assert.equal(regPending1.json.user.status, 'pending');
+    assert.equal(regPending1.cookieInfo, null, 'Pending registration must NOT auto-login or set session cookie');
+
+    const regPending2 = await apiFetch(baseUrl, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        username: 'pending_student_2',
+        displayName: 'Pending Student Two',
+        password: 'PendingPass456!'
+      }
+    });
+    assert.equal(regPending2.status, 201);
+    assert.equal(regPending2.json.pendingApproval, true);
+    assert.equal(regPending2.json.user.status, 'pending');
+
+    // Pending user cannot log in until approved (403)
+    const pendingLoginBlocked = await apiFetch(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'pending_student_1', password: 'PendingPass123!' }
+    });
+    assert.equal(pendingLoginBlocked.status, 403);
+    assert.match(pendingLoginBlocked.json.error, /pending/i);
+
+    // 3. POST /api/admin/users/approve-all approves every pending account; user can now log in
+    const approveAllRes = await apiFetch(baseUrl, '/api/admin/users/approve-all', {
+      method: 'POST',
+      cookie: adminCookie
+    });
+    assert.equal(approveAllRes.status, 200);
+    assert.equal(approveAllRes.json.ok, true);
+    assert.ok(approveAllRes.json.approvedCount >= 2);
+
+    const approvedLogin = await apiFetch(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'pending_student_1', password: 'PendingPass123!' }
+    });
+    assert.equal(approvedLogin.status, 200);
+    assert.equal(approvedLogin.json.user.status, 'approved');
+    assert.ok(approvedLogin.cookieInfo?.pair);
+
+    // Reset requireAccountApproval back to false cleanly
+    const disableGate = await apiFetch(baseUrl, '/api/admin/settings', {
+      method: 'PATCH',
+      cookie: adminCookie,
+      body: { requireAccountApproval: false }
+    });
+    assert.equal(disableGate.status, 200);
+    assert.equal(disableGate.json.settings.requireAccountApproval, false);
+
+    // 4. POST /api/admin/users — Admin creates account directly -> 201
+    const directCreate = await apiFetch(baseUrl, '/api/admin/users', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        username: 'admin_created_student',
+        displayName: 'Admin Created Student',
+        password: 'InitialAdminPass1!',
+        role: 'user',
+        status: 'approved'
+      }
+    });
+    assert.equal(directCreate.status, 201);
+    const createdStudent = directCreate.json.user;
+    assert.equal(createdStudent.username, 'admin_created_student');
+    assert.equal(createdStudent.role, 'user');
+    assert.equal(createdStudent.status, 'approved');
+    assertNoForbiddenKeysDeep(directCreate.json, ['passwordHash']);
+
+    // 5. POST /api/admin/users/:id/reset-password — self-reset returns 400; student logs in with new password
+    const selfResetBlocked = await apiFetch(
+      baseUrl,
+      `/api/admin/users/${encodeURIComponent(adminUserId)}/reset-password`,
+      {
+        method: 'POST',
+        cookie: adminCookie,
+        body: { newPassword: 'SelfResetAttempt1!' }
+      }
+    );
+    assert.equal(selfResetBlocked.status, 400);
+
+    const resetPassRes = await apiFetch(
+      baseUrl,
+      `/api/admin/users/${encodeURIComponent(createdStudent.id)}/reset-password`,
+      {
+        method: 'POST',
+        cookie: adminCookie,
+        body: { newPassword: 'FreshResetPass99!' }
+      }
+    );
+    assert.equal(resetPassRes.status, 200);
+    assert.equal(resetPassRes.json.ok, true);
+    assert.equal(resetPassRes.json.username, 'admin_created_student');
+
+    const oldPassFails = await apiFetch(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin_created_student', password: 'InitialAdminPass1!' }
+    });
+    assert.equal(oldPassFails.status, 401);
+
+    const newPassLogin = await apiFetch(baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { username: 'admin_created_student', password: 'FreshResetPass99!' }
+    });
+    assert.equal(newPassLogin.status, 200);
+    const createdStudentCookie = newPassLogin.cookieInfo.pair;
+
+    // 6. POST /api/admin/users/:id/reset-xp — clears stats, attempts & scores while preserving owned reviewers
+    const ownedRevQuestions = makeSampleQuestions('KEEP', 3);
+    const createdStudentRev = await apiFetch(baseUrl, '/api/reviewers', {
+      method: 'POST',
+      cookie: createdStudentCookie,
+      body: {
+        title: 'Student Personal Reviewer Preserved On XP Reset',
+        subject: 'Computer Science',
+        questions: ownedRevQuestions
+      }
+    });
+    assert.equal(createdStudentRev.status, 201);
+    const keptRevId = createdStudentRev.json.reviewer.id;
+
+    const studentAtt = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(keptRevId)}/attempts`,
+      {
+        method: 'POST',
+        cookie: createdStudentCookie,
+        body: {
+          mode: 'study',
+          answeredCount: 3,
+          correctCount: 3,
+          totalQuestions: 3,
+          durationSeconds: 30,
+          missedOrigIndices: []
+        }
+      }
+    );
+    assert.equal(studentAtt.status, 201);
+    assert.ok(studentAtt.json.xpEarned > 0);
+
+    const dashBeforeReset = await apiFetch(baseUrl, '/api/dashboard', { cookie: createdStudentCookie });
+    assert.ok(dashBeforeReset.json.stats.totalXp > 0);
+    assert.ok(dashBeforeReset.json.recentAttempts.length >= 1);
+
+    const resetXpRes = await apiFetch(
+      baseUrl,
+      `/api/admin/users/${encodeURIComponent(createdStudent.id)}/reset-xp`,
+      {
+        method: 'POST',
+        cookie: adminCookie
+      }
+    );
+    assert.equal(resetXpRes.status, 200);
+    assert.equal(resetXpRes.json.ok, true);
+    assert.equal(resetXpRes.json.username, 'admin_created_student');
+
+    const dashAfterReset = await apiFetch(baseUrl, '/api/dashboard', { cookie: createdStudentCookie });
+    assert.equal(dashAfterReset.status, 200);
+    assert.equal(dashAfterReset.json.stats.totalXp, 0);
+    assert.equal(dashAfterReset.json.stats.totalQuestionsReviewed, 0);
+    assert.equal(dashAfterReset.json.recentAttempts.length, 0);
+
+    // Owned reviewer & all its Q&As are 100% preserved
+    const keptRevAfterReset = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(keptRevId)}`,
+      { cookie: createdStudentCookie }
+    );
+    assert.equal(keptRevAfterReset.status, 200);
+    assert.deepEqual(keptRevAfterReset.json.reviewer.questions, ownedRevQuestions);
+  });
+
+  it('e5. Sovereign Admin Reviewers Hub, Reports Inbox, Section Oversight & Safe Delete, Additive Backup Import & Audit Log', async () => {
+    // 1. GET /api/admin/reviewers — returns sanitized summaries with ZERO questions body or password hashes
+    const adminRevsRes = await apiFetch(baseUrl, '/api/admin/reviewers', { cookie: adminCookie });
+    assert.equal(adminRevsRes.status, 200);
+    assert.ok(Array.isArray(adminRevsRes.json.reviewers) && adminRevsRes.json.reviewers.length >= 2);
+    assertNoForbiddenKeysDeep(adminRevsRes.json, ['questions', 'distributionPasswordHash', 'passwordHash']);
+    assert.equal(adminRevsRes.text.includes('"questions"'), false);
+    assert.equal(adminRevsRes.text.includes('distributionPasswordHash'), false);
+
+    // Non-admin gets 403
+    const userRevs403 = await apiFetch(baseUrl, '/api/admin/reviewers', { cookie: studentACookie });
+    assert.equal(userRevs403.status, 403);
+
+    // 2. GET /api/admin/reports & PATCH /api/admin/reports/:id (resolve & dismiss)
+    const rep1Create = await apiFetch(baseUrl, '/api/reports', {
+      method: 'POST',
+      cookie: studentACookie,
+      body: {
+        reviewerId: rev3B.id,
+        questionIndex: 0,
+        reason: 'Admin inbox report #1 for resolve check.'
+      }
+    });
+    assert.equal(rep1Create.status, 201);
+    const rep1Id = rep1Create.json.report.id;
+
+    const rep2Create = await apiFetch(baseUrl, '/api/reports', {
+      method: 'POST',
+      cookie: studentACookie,
+      body: {
+        reviewerId: rev3B.id,
+        questionIndex: 2,
+        reason: 'Admin inbox report #2 for dismiss check.'
+      }
+    });
+    assert.equal(rep2Create.status, 201);
+    const rep2Id = rep2Create.json.report.id;
+
+    const adminReportsRes = await apiFetch(baseUrl, '/api/admin/reports', { cookie: adminCookie });
+    assert.equal(adminReportsRes.status, 200);
+    assert.ok(adminReportsRes.json.reports.some((r) => r.id === rep1Id && r.status === 'open'));
+    assert.ok(adminReportsRes.json.reports.some((r) => r.id === rep2Id && r.status === 'open'));
+
+    const resolveAdminRep = await apiFetch(
+      baseUrl,
+      `/api/admin/reports/${encodeURIComponent(rep1Id)}`,
+      {
+        method: 'PATCH',
+        cookie: adminCookie,
+        body: { status: 'resolved', resolvedNote: 'Fixed by Sovereign Admin.' }
+      }
+    );
+    assert.equal(resolveAdminRep.status, 200);
+    assert.equal(resolveAdminRep.json.report.status, 'resolved');
+    assert.equal(resolveAdminRep.json.report.resolvedBy, adminUserId);
+    assert.equal(resolveAdminRep.json.report.resolvedNote, 'Fixed by Sovereign Admin.');
+
+    const dismissAdminRep = await apiFetch(
+      baseUrl,
+      `/api/admin/reports/${encodeURIComponent(rep2Id)}`,
+      {
+        method: 'PATCH',
+        cookie: adminCookie,
+        body: { status: 'dismissed', resolvedNote: 'Answer key verified accurate.' }
+      }
+    );
+    assert.equal(dismissAdminRep.status, 200);
+    assert.equal(dismissAdminRep.json.report.status, 'dismissed');
+    assert.equal(dismissAdminRep.json.report.resolvedBy, adminUserId);
+
+    // 3. PATCH /api/admin/sections/:id (rotate invite code & update announcement) & DELETE /api/admin/sections/:id (preserves reviewers)
+    const tempSecRes = await apiFetch(baseUrl, '/api/sections', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        name: 'BSIT 4A Oversight Test',
+        school: 'College of Computing',
+        requireApproval: false
+      }
+    });
+    assert.equal(tempSecRes.status, 201);
+    const tempSec = tempSecRes.json.section;
+    const origInviteCode = tempSec.inviteCode;
+
+    const secRevQuestions = makeSampleQuestions('SEC4A', 3);
+    const tempSecRevRes = await apiFetch(baseUrl, '/api/reviewers', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        title: 'BSIT 4A Preserved Capstone Reviewer',
+        subject: 'Capstone',
+        sectionId: tempSec.id,
+        questions: secRevQuestions
+      }
+    });
+    assert.equal(tempSecRevRes.status, 201);
+    const tempSecRevId = tempSecRevRes.json.reviewer.id;
+
+    const patchSecRes = await apiFetch(
+      baseUrl,
+      `/api/admin/sections/${encodeURIComponent(tempSec.id)}`,
+      {
+        method: 'PATCH',
+        cookie: adminCookie,
+        body: {
+          announcement: 'Updated by Sovereign Admin Command Center.',
+          requireApproval: true,
+          rotateCode: true
+        }
+      }
+    );
+    assert.equal(patchSecRes.status, 200);
+    assert.equal(patchSecRes.json.section.announcement, 'Updated by Sovereign Admin Command Center.');
+    assert.equal(patchSecRes.json.section.requireApproval, true);
+    assert.notEqual(patchSecRes.json.section.inviteCode, origInviteCode, 'Invite code must rotate to a new code');
+
+    const deleteSecRes = await apiFetch(
+      baseUrl,
+      `/api/admin/sections/${encodeURIComponent(tempSec.id)}`,
+      {
+        method: 'DELETE',
+        cookie: adminCookie
+      }
+    );
+    assert.equal(deleteSecRes.status, 200);
+    assert.equal(deleteSecRes.json.ok, true);
+    assert.equal(deleteSecRes.json.preservedReviewers, 1);
+
+    // Verify reviewer & all Q&As preserved with sectionId: null
+    const preservedSecRev = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(tempSecRevId)}`,
+      { cookie: adminCookie }
+    );
+    assert.equal(preservedSecRev.status, 200);
+    assert.equal(preservedSecRev.json.reviewer.sectionId, null);
+    assert.deepEqual(preservedSecRev.json.reviewer.questions, secRevQuestions);
+
+    // 4. POST /api/admin/import-backup — strictly additive (imports new mixed-type reviewer, skips existing IDs without overwriting)
+    const importedMixedQuestions = [
+      {
+        number: 1,
+        type: 'mcq',
+        question: 'Which layer handles IP routing?',
+        options: { A: 'Network', B: 'Physical', C: 'Session', D: 'Application' },
+        answer: 'A'
+      },
+      {
+        number: 2,
+        type: 'true_false',
+        question: 'UDP is a connectionless transport protocol.',
+        answer: 'TRUE'
+      },
+      {
+        number: 3,
+        type: 'identification',
+        question: 'Name the protocol used to automatically assign IP addresses.',
+        answer: 'DHCP',
+        acceptedAnswers: ['Dynamic Host Configuration Protocol']
+      },
+      {
+        number: 4,
+        type: 'matching',
+        question: 'Match each HTTP status code to its meaning.',
+        pairs: [
+          { left: '200', right: 'OK' },
+          { left: '404', right: 'Not Found' }
+        ]
+      }
+    ];
+
+    const importRes = await apiFetch(baseUrl, '/api/admin/import-backup', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        reviewers: [
+          // Existing ID with altered title — MUST be skipped without overwriting
+          {
+            id: rev3B.id,
+            title: 'OVERWRITE ATTEMPT SHOULD BE SKIPPED',
+            subject: 'Hacked',
+            questions: makeSampleQuestions('HACK', 1)
+          },
+          // Brand new mixed-type reviewer — MUST be imported cleanly
+          {
+            id: 'rev-imported-additive-mixed',
+            title: 'Additive Backup Mixed Reviewer',
+            subject: 'Computer Networks',
+            category: 'Pre-Finals',
+            assessmentType: 'Quiz',
+            visibility: 'private',
+            questions: importedMixedQuestions
+          }
+        ]
+      }
+    });
+    assert.equal(importRes.status, 201);
+    assert.equal(importRes.json.ok, true);
+    assert.equal(importRes.json.importedCount, 1);
+    assert.equal(importRes.json.skippedCount, 1);
+    assert.equal(importRes.json.invalidCount, 0);
+
+    // Verify existing reviewer was NOT overwritten
+    const rev3BAfterImport = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(rev3B.id)}`,
+      { cookie: adminCookie }
+    );
+    assert.equal(rev3BAfterImport.status, 200);
+    assert.equal(rev3BAfterImport.json.reviewer.title, 'IT301 Finals Master Reviewer');
+    assert.equal(rev3BAfterImport.json.reviewer.questions.length, 6);
+
+    // Verify newly imported mixed-type reviewer exists with all 4 question types intact
+    const importedFetch = await apiFetch(
+      baseUrl,
+      '/api/reviewers/rev-imported-additive-mixed',
+      { cookie: adminCookie }
+    );
+    assert.equal(importedFetch.status, 200);
+    assert.equal(importedFetch.json.reviewer.title, 'Additive Backup Mixed Reviewer');
+    assert.equal(importedFetch.json.reviewer.questions.length, 4);
+    assert.equal(importedFetch.json.reviewer.questions[0].type, 'mcq');
+    assert.equal(importedFetch.json.reviewer.questions[1].type, 'true_false');
+    assert.equal(importedFetch.json.reviewer.questions[2].type, 'identification');
+    assert.equal(importedFetch.json.reviewer.questions[3].type, 'matching');
+
+    // 5. GET /api/admin/audit-log — verifies admin actions recorded in reverse chronological order
+    const auditRes = await apiFetch(baseUrl, '/api/admin/audit-log', { cookie: adminCookie });
+    assert.equal(auditRes.status, 200);
+    assert.ok(Array.isArray(auditRes.json.entries) && auditRes.json.entries.length >= 8);
+
+    const recordedActions = new Set(auditRes.json.entries.map((e) => e.action));
+    for (const expectedAction of [
+      'update_settings',
+      'approve_all_users',
+      'create_user',
+      'reset_password',
+      'reset_xp',
+      'update_report',
+      'update_section',
+      'delete_section',
+      'import_backup'
+    ]) {
+      assert.ok(
+        recordedActions.has(expectedAction),
+        `Expected audit log to record "${expectedAction}", got: ${JSON.stringify([...recordedActions])}`
+      );
+    }
+  });
 });
 
-describe('f. Supabase Schema, Migration Script & 12-Module Frontend Integrity', () => {
+describe('f. Supabase Schema, Migration Script & 13-Module Frontend Integrity', () => {
   it('storage/supabase-schema.sql defines all 11 normalized tables, app_state compatibility, ON DELETE SET NULL, and required indexes', () => {
     const schemaPath = path.join(ROOT_DIR, 'storage', 'supabase-schema.sql');
     assert.ok(fs.existsSync(schemaPath), 'storage/supabase-schema.sql must exist');
@@ -1327,7 +1796,7 @@ describe('f. Supabase Schema, Migration Script & 12-Module Frontend Integrity', 
     assert.equal(skipped.user_sessions_expired, 1);
   });
 
-  it('all 12 public/js/*.js ES modules parse cleanly with zero broken imports and zero missing DOM IDs in public/index.html', () => {
+  it('all 13 public/js/*.js ES modules parse cleanly with zero broken imports and zero missing DOM IDs in public/index.html', () => {
     const publicJsDir = path.join(ROOT_DIR, 'public', 'js');
     const jsFiles = fs.readdirSync(publicJsDir).filter((f) => f.endsWith('.js')).sort();
 
@@ -1337,6 +1806,7 @@ describe('f. Supabase Schema, Migration Script & 12-Module Frontend Integrity', 
       'auth.js',
       'creator.js',
       'dashboard.js',
+      'guide.js',
       'leaderboard.js',
       'library.js',
       'main.js',
@@ -1345,7 +1815,7 @@ describe('f. Supabase Schema, Migration Script & 12-Module Frontend Integrity', 
       'sections.js',
       'state.js'
     ];
-    assert.deepEqual(jsFiles, expectedModules, `Expected exactly all 12 ES modules, got: ${JSON.stringify(jsFiles)}`);
+    assert.deepEqual(jsFiles, expectedModules, `Expected exactly all 13 ES modules, got: ${JSON.stringify(jsFiles)}`);
 
     for (const file of jsFiles) {
       const fullPath = path.join(publicJsDir, file);
@@ -1412,14 +1882,21 @@ describe('f. Supabase Schema, Migration Script & 12-Module Frontend Integrity', 
     assert.deepEqual(brokenImports, [], `Broken ES module imports: ${JSON.stringify(brokenImports)}`);
   });
 
-  it('frontend includes Flashcards, Exam Timer, Recent Sessions, Joined Sections label, Duplicate action, and intact music player', () => {
+  it('frontend includes Beginner ? Guide, Sovereign Admin Command Center, Flashcards, Exam Timer, Recent Sessions, Joined Sections label, Duplicate action, branding, and intact music player', () => {
     const html = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
     const mainJs = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'main.js'), 'utf8');
     const libraryJs = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'library.js'), 'utf8');
+    const guideJsPath = path.join(ROOT_DIR, 'public', 'js', 'guide.js');
     const playerJsPath = path.join(ROOT_DIR, 'public', 'js', 'player.js');
     const audioDir = path.join(ROOT_DIR, 'public', 'audio');
 
     for (const requiredId of [
+      'btn-open-guide',
+      'btn-landing-guide',
+      'guide-modal',
+      'dashboard-onboarding',
+      'dashboard-global-announcement',
+      'admin-subtabs',
       'btn-view-flashcards',
       'exam-timer-select',
       'dashboard-recent-card',
@@ -1432,6 +1909,17 @@ describe('f. Supabase Schema, Migration Script & 12-Module Frontend Integrity', 
         `public/index.html must contain #${requiredId}`
       );
     }
+
+    assert.ok(fs.existsSync(guideJsPath), 'public/js/guide.js must exist');
+    assert.match(
+      mainJs,
+      /import\s*\{[^}]*initGuide[^}]*\}\s*from\s*['"]\.\/guide\.js['"]/,
+      'public/js/main.js must import initGuide from ./guide.js'
+    );
+    assert.ok(
+      html.includes('Syntax Error sa 3B'),
+      'public/index.html must preserve "Syntax Error sa 3B" hero branding'
+    );
 
     assert.ok(
       html.includes('All Joined Sections — Only Yours'),

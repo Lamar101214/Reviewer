@@ -21,7 +21,9 @@ const supabase = hasSupabase
 
 const DEFAULT_SETTINGS = {
   allowUserSectionCreation: true,
-  maxSectionsPerUser: 5
+  maxSectionsPerUser: 5,
+  requireAccountApproval: false,
+  globalAnnouncement: ''
 };
 
 let memoryCache = null;
@@ -105,6 +107,10 @@ function normalizeDB(parsed) {
 
   const rawSettings = isPlainObject(db.settings) ? db.settings : {};
   const parsedMaxSections = Number(rawSettings.maxSectionsPerUser);
+  const normalizedAnnouncement =
+    typeof rawSettings.globalAnnouncement === 'string'
+      ? rawSettings.globalAnnouncement.trim().slice(0, 400)
+      : DEFAULT_SETTINGS.globalAnnouncement;
   db.settings = {
     ...DEFAULT_SETTINGS,
     ...rawSettings,
@@ -115,8 +121,19 @@ function normalizeDB(parsed) {
     maxSectionsPerUser:
       Number.isInteger(parsedMaxSections) && parsedMaxSections >= 1
         ? parsedMaxSections
-        : DEFAULT_SETTINGS.maxSectionsPerUser
+        : DEFAULT_SETTINGS.maxSectionsPerUser,
+    requireAccountApproval:
+      typeof rawSettings.requireAccountApproval === 'boolean'
+        ? rawSettings.requireAccountApproval
+        : DEFAULT_SETTINGS.requireAccountApproval,
+    globalAnnouncement: normalizedAnnouncement
   };
+
+  if (!Array.isArray(db.adminAuditLog)) {
+    db.adminAuditLog = [];
+  } else if (db.adminAuditLog.length > 100) {
+    db.adminAuditLog = db.adminAuditLog.slice(0, 100);
+  }
 
   if (!isPlainObject(db.sessions)) db.sessions = {};
 

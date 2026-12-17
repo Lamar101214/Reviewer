@@ -29,7 +29,7 @@ function initPasswordToggles() {
   });
 
   if (typeof MutationObserver !== 'undefined') {
-    ['unlock-modal', 'password-modal'].forEach(modalId => {
+    ['unlock-modal', 'password-modal', 'admin-create-user-modal', 'admin-reset-pass-modal'].forEach(modalId => {
       const modal = document.getElementById(modalId);
       if (!modal) return;
       const observer = new MutationObserver(() => {
@@ -49,14 +49,26 @@ export function initAuth(onAuthenticated) {
   const tabSignup = document.getElementById('tab-signup');
   const errBox = document.getElementById('auth-error');
 
-  tabSignin.addEventListener('click', () => {
+  const showAuthBanner = (message, variant = 'error') => {
+    errBox.className = variant === 'gold'
+      ? 'alert alert-gold'
+      : (variant === 'success' ? 'alert alert-success' : 'alert alert-error');
+    errBox.textContent = message;
+    errBox.classList.remove('hidden');
+  };
+
+  const switchToSigninTab = (keepBanner = false) => {
     loginForm.classList.remove('hidden');
     registerForm.classList.add('hidden');
     tabSignin.className = 'btn-primary btn-sm';
     tabSignup.className = 'btn-secondary btn-sm';
-    errBox.classList.add('hidden');
+    if (!keepBanner) errBox.classList.add('hidden');
     resetPasswordFields(loginForm);
     resetPasswordFields(registerForm);
+  };
+
+  tabSignin.addEventListener('click', () => {
+    switchToSigninTab(false);
   });
 
   tabSignup.addEventListener('click', () => {
@@ -83,28 +95,43 @@ export function initAuth(onAuthenticated) {
       state.currentUser = data.user;
       onAuthenticated();
     } catch (err) {
-      errBox.textContent = err.message;
-      errBox.classList.remove('hidden');
+      showAuthBanner(err.message, 'error');
     }
   });
 
   registerForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     errBox.classList.add('hidden');
+    const submittedUsername = document.getElementById('reg-username').value.trim();
     try {
       const data = await api('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({
           displayName: document.getElementById('reg-display').value,
-          username: document.getElementById('reg-username').value,
+          username: submittedUsername,
           password: document.getElementById('reg-password').value
         })
       });
+
+      if (data.pendingApproval === true) {
+        registerForm.reset();
+        switchToSigninTab(true);
+        const loginUserEl = document.getElementById('login-username');
+        if (loginUserEl && submittedUsername) {
+          loginUserEl.value = submittedUsername;
+        }
+        const pendingMsg =
+          data.message ||
+          'Account created! Your account is awaiting Administrator approval before you can sign in.';
+        showAuthBanner(pendingMsg, 'gold');
+        showToast('Account created — waiting for Admin approval.', 'warning');
+        return;
+      }
+
       state.currentUser = data.user;
       onAuthenticated();
     } catch (err) {
-      errBox.textContent = err.message;
-      errBox.classList.remove('hidden');
+      showAuthBanner(err.message, 'error');
     }
   });
 

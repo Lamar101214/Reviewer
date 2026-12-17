@@ -8,9 +8,69 @@ import {
   isValidSavedAnswer
 } from './library.js';
 import { openSectionManager } from './sections.js';
+import { openGuideModal } from './guide.js';
+
+const STORAGE_KEY_ONBOARDING_DISMISSED = 'syntax_onboarding_dismissed_v1';
 
 let navigateFn = null;
 let initialized = false;
+
+function isOnboardingDismissed() {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY_ONBOARDING_DISMISSED) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setOnboardingDismissed(dismissed) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (dismissed) {
+        localStorage.setItem(STORAGE_KEY_ONBOARDING_DISMISSED, '1');
+      } else {
+        localStorage.removeItem(STORAGE_KEY_ONBOARDING_DISMISSED);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function syncOnboardingVisibility() {
+  const strip = document.getElementById('dashboard-onboarding');
+  if (!strip) return;
+  strip.classList.toggle('hidden', isOnboardingDismissed());
+}
+
+export function restoreOnboardingStrip() {
+  setOnboardingDismissed(false);
+  syncOnboardingVisibility();
+}
+
+function renderGlobalAnnouncement(announcement) {
+  const banner = document.getElementById('dashboard-global-announcement');
+  if (!banner) return;
+
+  const text = typeof announcement === 'string' ? announcement.trim() : '';
+  if (!text) {
+    banner.innerHTML = '';
+    banner.classList.add('hidden');
+    return;
+  }
+
+  banner.innerHTML = `
+    <div class="global-broadcast-head">
+      <span class="badge badge-admin">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Platform Broadcast</span>
+      </span>
+      <span class="global-broadcast-meta">Official Admin Notice</span>
+    </div>
+    <p class="global-broadcast-text">${escapeHtml(text)}</p>
+  `;
+  banner.classList.remove('hidden');
+}
 
 function getSavedProgressInfo(userId, rev) {
   if (!userId || !rev?.id) return null;
@@ -484,6 +544,8 @@ export async function refreshDashboard() {
     const data = await api(url);
     state.dashboardData = data;
 
+    renderGlobalAnnouncement(data.globalAnnouncement);
+    syncOnboardingVisibility();
     renderAnnouncements(data.announcements);
     renderOfficerBanner(data.openReportsCount);
     renderDashboardStats(data.stats, data.leaderboardPreview);
@@ -582,6 +644,38 @@ export function initDashboard(navigateToView) {
         }
       } else if (act === 'create' && typeof navigateFn === 'function') {
         navigateFn('creator');
+      }
+    });
+  }
+
+  const onboardingStrip = document.getElementById('dashboard-onboarding');
+  if (onboardingStrip) {
+    syncOnboardingVisibility();
+
+    onboardingStrip.addEventListener('click', (e) => {
+      const dismissBtn = e.target.closest('#btn-dismiss-onboarding');
+      if (dismissBtn) {
+        setOnboardingDismissed(true);
+        onboardingStrip.classList.add('hidden');
+        showToast('Checklist hidden. Restore it anytime from ? Guide.', 'info');
+        return;
+      }
+
+      const tile = e.target.closest('[data-onboard-action]');
+      if (!tile) return;
+      const act = tile.dataset.onboardAction;
+      if (act === 'join') {
+        const joinTrigger = document.getElementById('btn-open-join-section');
+        if (joinTrigger) {
+          joinTrigger.click();
+        } else {
+          const modal = document.getElementById('join-section-modal');
+          if (modal) modal.classList.remove('hidden');
+        }
+      } else if (act === 'library' && typeof navigateFn === 'function') {
+        navigateFn('library');
+      } else if (act === 'guide') {
+        openGuideModal('quickstart');
       }
     });
   }

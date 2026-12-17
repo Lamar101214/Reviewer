@@ -1096,12 +1096,14 @@ describe('i. Frontend Static & Security Checks', () => {
       'unlock-password-input',
       'cur-password',
       'new-password',
-      'confirm-new-password'
+      'confirm-new-password',
+      'admin-new-password',
+      'admin-reset-pass-input'
     ];
     assert.deepEqual(
       toggleTargets.slice().sort(),
       expectedTargets.slice().sort(),
-      `Expected all 6 password-toggle targets, got: ${JSON.stringify(toggleTargets)}`
+      `Expected all 8 password-toggle targets, got: ${JSON.stringify(toggleTargets)}`
     );
     for (const targetId of toggleTargets) {
       assert.ok(

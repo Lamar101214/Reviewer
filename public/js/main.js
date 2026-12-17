@@ -1,13 +1,14 @@
 import { api, showToast } from './api.js';
 import { state } from './state.js';
 import { initAuth } from './auth.js';
-import { initDashboard, refreshDashboard } from './dashboard.js';
+import { initDashboard, refreshDashboard, restoreOnboardingStrip } from './dashboard.js';
 import { initSections, refreshSections, openSectionManager } from './sections.js';
 import { initLeaderboard, refreshLeaderboard } from './leaderboard.js';
 import { initLibrary, refreshLibrary } from './library.js';
 import { initCreator, syncCreatorSectionOptions } from './creator.js';
 import { initQuiz } from './quiz.js';
 import { initAdmin, loadAdminUsers } from './admin.js';
+import { initGuide, syncGuideRoleVisibility } from './guide.js';
 import { initMusicPlayer } from './player.js';
 
 const WORKSPACE_VIEWS = ['dashboard', 'library', 'leaderboard', 'sections', 'creator', 'admin'];
@@ -163,6 +164,7 @@ async function enterWorkspace() {
   document.getElementById('nav-admin-btn').classList.toggle('hidden', !isAdmin);
   document.getElementById('admin-distribute-panel').classList.toggle('hidden', !isAdmin || Boolean(state.editingReviewerId));
   document.getElementById('client-key-wrapper').classList.toggle('hidden', state.hasServerGeminiKey);
+  syncGuideRoleVisibility();
 
   const keyInput = document.getElementById('gemini-api-key');
   if (state.hasServerGeminiKey) {
@@ -193,7 +195,11 @@ async function bootstrap() {
   initLibrary();
   initCreator(switchWorkspaceView);
   initQuiz(switchWorkspaceView);
-  initAdmin();
+  initAdmin(handleSectionDataChanged);
+  initGuide({
+    navigateToView: switchWorkspaceView,
+    onRestoreOnboarding: restoreOnboardingStrip
+  });
   initMusicPlayer();
 
   // Keep workspace tabs, section context bar, and all views hidden whenever Quiz Player opens
@@ -249,6 +255,7 @@ async function bootstrap() {
     state.sections = [];
     state.pendingSections = [];
     state.dashboardData = null;
+    syncGuideRoleVisibility();
     closeAllModals();
     if (appView) appView.classList.add('hidden');
     if (landingView) landingView.classList.remove('hidden');

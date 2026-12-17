@@ -1661,9 +1661,9 @@ describe('4. Frontend Static, DOM Contract & 4-Type Offline HTML Export Checks',
   const htmlPath = path.join(publicDir, 'index.html');
   const cssPath = path.join(publicDir, 'css', 'doom-theme.css');
 
-  it('a. all 12 public/js/*.js modules parse cleanly, 0 duplicate HTML IDs, all getElementById resolve, new Wave 2 DOM hooks present, and Syntax Error branding intact', () => {
+  it('a. all 13 public/js/*.js modules parse cleanly, 0 duplicate HTML IDs, all getElementById resolve, new Wave 2 DOM hooks present, and Syntax Error branding intact', () => {
     const jsFiles = fs.readdirSync(publicJsDir).filter((f) => f.endsWith('.js')).sort();
-    assert.equal(jsFiles.length, 12, `Expected 12 public/js/*.js modules, found ${jsFiles.length}: ${jsFiles.join(', ')}`);
+    assert.equal(jsFiles.length, 13, `Expected 13 public/js/*.js modules, found ${jsFiles.length}: ${jsFiles.join(', ')}`);
 
     for (const file of jsFiles) {
       const fullPath = path.join(publicJsDir, file);

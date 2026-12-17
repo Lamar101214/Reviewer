@@ -25,6 +25,12 @@
         <p class="hero-desc">
           Build, lock, and conquer 100% verbatim exam reviewers. Create your own personal reviewers manually or via verbatim AI image extraction, and unlock encrypted Admin-distributed vaults with assigned clearance passwords.
         </p>
+        <div class="hero-cta-row">
+          <button type="button" id="btn-landing-guide" class="btn-gold btn-sm hero-guide-btn">
+            <span class="guide-q-pill" aria-hidden="true">?</span>
+            <span>How It Works — 3-Step Guide</span>
+          </button>
+        </div>
       </div>
 
       <div class="auth-card">
@@ -108,6 +114,10 @@
             <span id="display-name-label" class="nav-display-name"></span>
           </div>
           <div class="nav-btn-group">
+            <button type="button" id="btn-open-guide" class="btn-gold btn-sm nav-guide-btn" aria-label="Open Beginner Guide" title="Open the step-by-step Beginner Guide (Press ? anytime)">
+              <span class="guide-q-pill" aria-hidden="true">?</span>
+              <span class="nav-guide-label">Guide</span>
+            </button>
             <button type="button" id="btn-open-password" class="btn-secondary btn-sm">
               <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
               <span>Password</span>
@@ -154,19 +164,54 @@
       <div id="section-context-bar" class="section-context-bar" aria-label="Active section context">
         <div class="section-context-picker">
           <label for="active-section-select" class="section-context-label">Active Section</label>
-          <select id="active-section-select" aria-label="Active Section">
+          <select id="active-section-select" aria-label="Active Section" title="Choose which joined class section to focus on, or view all sections you belong to">
             <option value="all">All Joined Sections — Only Yours (0)</option>
           </select>
         </div>
         <div class="section-context-actions">
           <button type="button" id="btn-open-join-section" class="btn-gold btn-sm">+ Join Section</button>
           <button type="button" id="btn-open-create-section" class="btn-secondary btn-sm hidden">+ New Section</button>
-          <button type="button" id="btn-open-share-code" class="btn-secondary btn-sm">Enter Share Code</button>
+          <button type="button" id="btn-open-share-code" class="btn-secondary btn-sm" title="Unlock a classmate's personal reviewer using their SHR share code">Enter Share Code</button>
         </div>
       </div>
 
       <!-- VIEW 0: HOME DASHBOARD -->
       <section id="view-dashboard">
+        <div id="dashboard-global-announcement" class="global-broadcast-banner hidden" role="status" aria-label="Platform broadcast"></div>
+
+        <div id="dashboard-onboarding" class="onboarding-strip hidden" aria-label="Beginner quick-start checklist">
+          <div class="onboarding-header">
+            <div class="onboarding-title-wrap">
+              <span class="badge badge-user">Quick Start</span>
+              <h2 class="onboarding-heading">New here? Get started in 3 easy steps</h2>
+            </div>
+            <button type="button" id="btn-dismiss-onboarding" class="btn-secondary btn-sm onboarding-dismiss-btn">Hide Guide</button>
+          </div>
+          <div class="onboarding-steps">
+            <button type="button" class="onboarding-tile" data-onboard-action="join">
+              <span class="onboarding-tile-num">1</span>
+              <div class="onboarding-tile-body">
+                <strong>Join a Section</strong>
+                <span>Enter your class invite code to unlock shared reviewers &amp; rankings.</span>
+              </div>
+            </button>
+            <button type="button" class="onboarding-tile" data-onboard-action="library">
+              <span class="onboarding-tile-num">2</span>
+              <div class="onboarding-tile-body">
+                <strong>Study or Flip Flashcards</strong>
+                <span>Open any reviewer, flip 3D cards, or practice in Exam Simulation.</span>
+              </div>
+            </button>
+            <button type="button" class="onboarding-tile" data-onboard-action="guide">
+              <span class="onboarding-tile-num">3</span>
+              <div class="onboarding-tile-body">
+                <strong>Need Help Anytime?</strong>
+                <span>Open the interactive ? Guide or press <kbd>?</kbd> on your keyboard.</span>
+              </div>
+            </button>
+          </div>
+        </div>
+
         <div id="dashboard-announcements" class="dashboard-announcements" aria-label="Section announcements"></div>
 
         <div id="dashboard-officer-banner" class="alert alert-gold dashboard-officer-banner hidden">
@@ -634,74 +679,244 @@
         </div>
       </section>
 
-      <!-- VIEW C: ADMIN ACCOUNT MODERATION -->
+      <!-- VIEW C: SOVEREIGN ADMIN COMMAND CENTER -->
       <section id="view-admin" class="hidden">
-        <div class="card admin-card">
+        <div class="card admin-command-header">
           <div class="admin-header">
             <div>
-              <h2 class="section-title title-gold">Sovereign Account Moderation</h2>
+              <h2 class="section-title title-gold">Sovereign Admin Command Center</h2>
               <p class="section-subtitle">
-                Approve or suspend accounts, promote users to Admin, or remove unauthorized accounts.
+                Broadcast notices, manage accounts &amp; approvals, moderate all reviewers, oversee sections &amp; reports, and inspect the audit trail.
               </p>
             </div>
-            <button type="button" id="btn-admin-backup" class="btn-gold btn-sm">Backup All Reviewers (JSON)</button>
+            <button type="button" id="btn-admin-refresh-all" class="btn-secondary btn-sm">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span>Refresh Data</span>
+            </button>
           </div>
 
-          <div id="admin-stats" class="stats-grid"></div>
-
-          <div class="admin-filters">
-            <div class="search-input-wrap">
-              <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="text" id="admin-user-search" placeholder="Search name or username..." aria-label="Search users" />
-            </div>
-            <div class="admin-status-wrap">
-              <select id="admin-status-filter" aria-label="Filter users by status">
-                <option value="all">All Statuses</option>
-                <option value="approved">Approved</option>
-                <option value="pending">Pending</option>
-                <option value="suspended">Suspended</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="table-shell">
-            <table class="admin-table">
-              <thead>
-                <tr>
-                  <th>Display Name</th>
-                  <th>Username</th>
-                  <th>Role</th>
-                  <th>Status</th>
-                  <th>Reviewers</th>
-                  <th>Moderation Actions</th>
-                </tr>
-              </thead>
-              <tbody id="admin-users-tbody"></tbody>
-            </table>
+          <div id="admin-subtabs" class="segmented-group admin-subtabs" role="tablist" aria-label="Admin command tabs">
+            <button type="button" class="btn-gold btn-sm" role="tab" aria-selected="true" data-admin-tab="overview">Overview &amp; Broadcast</button>
+            <button type="button" class="btn-secondary btn-sm" role="tab" aria-selected="false" data-admin-tab="users">
+              <span>Users</span>
+              <span id="admin-tab-pending-badge" class="admin-tab-badge hidden">0</span>
+            </button>
+            <button type="button" class="btn-secondary btn-sm" role="tab" aria-selected="false" data-admin-tab="reviewers">Reviewers</button>
+            <button type="button" class="btn-secondary btn-sm" role="tab" aria-selected="false" data-admin-tab="sections">
+              <span>Sections &amp; Reports</span>
+              <span id="admin-tab-reports-badge" class="admin-tab-badge hidden">0</span>
+            </button>
+            <button type="button" class="btn-secondary btn-sm" role="tab" aria-selected="false" data-admin-tab="audit">Audit Log</button>
           </div>
         </div>
 
-        <div id="admin-platform-settings" class="card admin-card admin-platform-settings">
-          <div>
-            <h2 class="section-title title-gold">Platform Settings &amp; Sections Overview</h2>
-            <p class="section-subtitle">
-              Control student section creation limits and inspect all active class sections platform-wide.
-            </p>
+        <!-- ADMIN TAB 1: OVERVIEW & BROADCAST -->
+        <div id="admin-panel-overview" class="admin-panel-stack" role="tabpanel">
+          <div id="admin-stats" class="stats-grid"></div>
+
+          <div class="card admin-card admin-broadcast-card">
+            <div class="admin-header">
+              <div>
+                <h3 class="section-title title-gold">Platform-Wide Broadcast Banner</h3>
+                <p class="section-subtitle">
+                  Post a gold notice banner at the top of every student's Home Dashboard (exam reminders, schedules, or updates).
+                </p>
+              </div>
+              <span id="admin-broadcast-status" class="badge badge-private">Inactive</span>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="input-global-announcement">Broadcast Message (max 400 characters)</label>
+              <textarea id="input-global-announcement" rows="3" maxlength="400" placeholder="e.g., Finals week starts Monday! Check your section's pinned reviewers and try Timed Exam Sim."></textarea>
+            </div>
+            <div class="admin-broadcast-footer">
+              <span id="broadcast-char-count" class="admin-char-count">0 / 400</span>
+              <div class="admin-broadcast-actions">
+                <button type="button" id="btn-clear-broadcast" class="btn-secondary btn-sm">Clear Broadcast</button>
+                <button type="button" id="btn-publish-broadcast" class="btn-gold btn-sm">Publish Broadcast</button>
+              </div>
+            </div>
           </div>
 
-          <div class="admin-settings-controls">
-            <div class="checkbox-row">
-              <input type="checkbox" id="chk-allow-user-sections" checked />
-              <label for="chk-allow-user-sections">Allow students to create their own sections</label>
+          <div id="admin-platform-settings" class="card admin-card">
+            <div>
+              <h3 class="section-title title-gold">Platform Rules &amp; Account Controls</h3>
+              <p class="section-subtitle">
+                Configure student section creation limits and whether newly registered accounts need Admin approval first.
+              </p>
             </div>
-            <div class="form-group admin-max-sections-group">
-              <label for="input-max-sections-per-user">Max Sections Per User</label>
-              <input type="number" id="input-max-sections-per-user" min="1" max="50" value="5" />
+            <div class="admin-settings-controls">
+              <div class="admin-settings-checks">
+                <div class="checkbox-row">
+                  <input type="checkbox" id="chk-allow-user-sections" checked />
+                  <label for="chk-allow-user-sections">Allow students to create their own sections</label>
+                </div>
+                <div class="checkbox-row">
+                  <input type="checkbox" id="chk-require-account-approval" />
+                  <label for="chk-require-account-approval">Require Admin approval before new accounts can sign in</label>
+                </div>
+              </div>
+              <div class="form-group admin-max-sections-group">
+                <label for="input-max-sections-per-user">Max Sections Per User</label>
+                <input type="number" id="input-max-sections-per-user" min="1" max="50" value="5" />
+              </div>
+              <button type="button" id="btn-save-platform-settings" class="btn-primary btn-sm">Save Platform Settings</button>
             </div>
-            <button type="button" id="btn-save-platform-settings" class="btn-primary btn-sm">Save Platform Settings</button>
           </div>
 
-          <div id="admin-sections-summary" class="admin-sections-summary"></div>
+          <div class="card admin-card admin-backup-card">
+            <div class="admin-header">
+              <div>
+                <h3 class="section-title title-gold">Data Vault Backup &amp; Safe Restore</h3>
+                <p class="section-subtitle">
+                  Download a sanitized JSON snapshot of all reviewers &amp; sections, or import a backup safely (strictly additive — existing reviewers are never overwritten).
+                </p>
+              </div>
+            </div>
+            <div class="admin-backup-actions">
+              <button type="button" id="btn-admin-backup" class="btn-gold btn-sm">Backup All Reviewers (JSON)</button>
+              <button type="button" id="btn-admin-import-backup" class="btn-secondary btn-sm">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>Import Backup (Safe Additive)</span>
+              </button>
+              <input type="file" id="admin-import-backup-file" accept=".json,application/json" class="hidden" />
+            </div>
+          </div>
+        </div>
+
+        <!-- ADMIN TAB 2: USERS MANAGEMENT -->
+        <div id="admin-panel-users" class="admin-panel-stack hidden" role="tabpanel">
+          <div class="card admin-card">
+            <div class="admin-header">
+              <div>
+                <h3 class="section-title title-gold">User Accounts &amp; Moderation</h3>
+                <p class="section-subtitle">
+                  Approve pending registrations, create accounts directly, reset passwords or study XP, promote Admins, or suspend accounts.
+                </p>
+              </div>
+              <div class="admin-users-header-actions">
+                <button type="button" id="btn-admin-approve-all" class="btn-primary btn-sm" disabled>Approve All Pending</button>
+                <button type="button" id="btn-admin-create-user" class="btn-gold btn-sm">+ Create Account</button>
+              </div>
+            </div>
+
+            <div class="admin-filters">
+              <div class="search-input-wrap">
+                <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="admin-user-search" placeholder="Search name or username..." aria-label="Search users" />
+              </div>
+              <div class="admin-status-wrap">
+                <select id="admin-status-filter" aria-label="Filter users by status">
+                  <option value="all">All Statuses</option>
+                  <option value="approved">Approved</option>
+                  <option value="pending">Pending</option>
+                  <option value="suspended">Suspended</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="table-shell">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Display Name</th>
+                    <th>Username</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Reviewers</th>
+                    <th>Moderation Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-users-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- ADMIN TAB 3: ALL REVIEWERS MODERATION HUB -->
+        <div id="admin-panel-reviewers" class="admin-panel-stack hidden" role="tabpanel">
+          <div class="card admin-card">
+            <div class="admin-header">
+              <div>
+                <h3 class="section-title title-gold">All Reviewers Moderation Hub</h3>
+                <p class="section-subtitle">
+                  Inspect, pin, publish or hide, relocate, or remove any reviewer across Sections, Admin Vault, and Personal Libraries.
+                </p>
+              </div>
+              <div class="admin-reviewer-meta-top">
+                <span id="admin-reviewer-count" class="badge badge-private">0 reviewers</span>
+                <button type="button" id="btn-admin-refresh-reviewers" class="btn-secondary btn-sm">Refresh</button>
+              </div>
+            </div>
+
+            <div class="admin-filters">
+              <div class="search-input-wrap">
+                <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="text" id="admin-reviewer-search" placeholder="Search title, subject, creator, or section..." aria-label="Search all reviewers" />
+              </div>
+              <div class="admin-status-wrap">
+                <select id="admin-reviewer-filter" aria-label="Filter reviewers by location">
+                  <option value="all">All Locations</option>
+                  <option value="section">Section Reviewers</option>
+                  <option value="vault">Admin Vault</option>
+                  <option value="personal">Personal Library</option>
+                  <option value="public">Public</option>
+                  <option value="hidden">Hidden / Drafts</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="admin-reviewers-list" class="admin-reviewers-list"></div>
+          </div>
+        </div>
+
+        <!-- ADMIN TAB 4: SECTIONS & REPORTS INBOX -->
+        <div id="admin-panel-sections" class="admin-panel-stack hidden" role="tabpanel">
+          <div class="card admin-card">
+            <div>
+              <h3 class="section-title title-gold">Platform Sections Oversight</h3>
+              <p class="section-subtitle">
+                Copy or rotate section invite codes, update pinned section announcements, or safely delete sections while preserving every reviewer.
+              </p>
+            </div>
+            <div id="admin-sections-summary" class="admin-sections-summary"></div>
+          </div>
+
+          <div class="card admin-card">
+            <div class="admin-header">
+              <div>
+                <h3 class="section-title title-gold">Platform-Wide Question Reports Inbox</h3>
+                <p class="section-subtitle">
+                  Review typos and answer key flags submitted by students across every reviewer, then Resolve or Dismiss them.
+                </p>
+              </div>
+              <div class="admin-reports-toolbar">
+                <select id="admin-reports-filter" aria-label="Filter question reports by status">
+                  <option value="all">All Reports</option>
+                  <option value="open">Open Only</option>
+                  <option value="resolved">Resolved</option>
+                  <option value="dismissed">Dismissed</option>
+                </select>
+                <button type="button" id="btn-admin-refresh-reports" class="btn-secondary btn-sm">Refresh</button>
+              </div>
+            </div>
+            <div id="admin-reports-list" class="admin-reports-list"></div>
+          </div>
+        </div>
+
+        <!-- ADMIN TAB 5: ACTIVITY AUDIT LOG -->
+        <div id="admin-panel-audit" class="admin-panel-stack hidden" role="tabpanel">
+          <div class="card admin-card">
+            <div class="admin-header">
+              <div>
+                <h3 class="section-title title-gold">Activity Audit Log</h3>
+                <p class="section-subtitle">
+                  Chronological record of the latest 100 administrative actions taken on the platform.
+                </p>
+              </div>
+              <button type="button" id="btn-admin-refresh-audit" class="btn-secondary btn-sm">Refresh Log</button>
+            </div>
+            <div id="admin-audit-log" class="admin-audit-timeline"></div>
+          </div>
         </div>
       </section>
 
@@ -728,7 +943,7 @@
                   <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
                   <span>All Questions</span>
                 </button>
-                <button type="button" id="btn-view-flashcards" class="btn-secondary btn-sm">
+                <button type="button" id="btn-view-flashcards" class="btn-secondary btn-sm" title="Study with interactive 3D flip cards — press Space to flip">
                   <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="16" height="12" rx="2"/><path d="M6 2h14a2 2 0 0 1 2 2v10"/></svg>
                   <span>Flashcards</span>
                 </button>
@@ -746,8 +961,8 @@
               </div>
 
               <div class="quiz-control-group quiz-toggles" role="group" aria-label="Study options">
-                <button type="button" id="btn-study-mode" class="btn-secondary btn-sm">Study Mode: OFF</button>
-                <button type="button" id="btn-mode-exam" class="btn-secondary btn-sm">Exam Sim: OFF</button>
+                <button type="button" id="btn-study-mode" class="btn-secondary btn-sm" title="Reveal correct answers and explanations right away as you study">Study Mode: OFF</button>
+                <button type="button" id="btn-mode-exam" class="btn-secondary btn-sm" title="Simulate a real timed exam — answers stay hidden until you click Submit">Exam Sim: OFF</button>
                 <select id="exam-timer-select" class="quiz-sprint-select hidden" aria-label="Exam time limit">
                   <option value="0">Timer: Unlimited</option>
                   <option value="15">Limit: 15 min</option>
@@ -1071,6 +1286,365 @@
         <div class="modal-actions">
           <button type="button" id="btn-cancel-share-code" class="btn-secondary btn-sm">Cancel</button>
           <button type="submit" id="btn-submit-share-code" class="btn-primary btn-sm">Unlock Reviewer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 11. INTERACTIVE BEGINNER GUIDE MODAL ==================== -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+    <div class="modal-card guide-modal-card">
+      <div class="guide-header">
+        <div class="guide-header-copy">
+          <span class="badge badge-admin modal-badge">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>Interactive Beginner Guide</span>
+          </span>
+          <h3 id="guide-modal-title" class="modal-title">Welcome to Syntax Error — Easy Study Guide</h3>
+          <p class="modal-desc" style="margin-bottom:0;">
+            Plain-English walkthroughs for every feature. Press <kbd class="guide-kbd">?</kbd> anytime to open this guide.
+          </p>
+        </div>
+        <button type="button" id="btn-close-guide" class="btn-secondary btn-sm guide-close-btn" aria-label="Close Beginner Guide">✕</button>
+      </div>
+
+      <div id="guide-tabs" class="segmented-group guide-tabs" role="tablist" aria-label="Guide topics">
+        <button type="button" class="btn-primary btn-sm" role="tab" aria-selected="true" data-guide-tab="quickstart">Quick Start</button>
+        <button type="button" class="btn-secondary btn-sm" role="tab" aria-selected="false" data-guide-tab="study">Study &amp; Flashcards</button>
+        <button type="button" class="btn-secondary btn-sm" role="tab" aria-selected="false" data-guide-tab="sections">Sections &amp; Privacy</button>
+        <button type="button" class="btn-secondary btn-sm" role="tab" aria-selected="false" data-guide-tab="create">Create &amp; PDF AI</button>
+        <button type="button" class="btn-secondary btn-sm hidden" role="tab" aria-selected="false" data-guide-tab="admin">Admin Powers</button>
+      </div>
+
+      <div id="guide-modal-body" class="guide-body">
+        <!-- GUIDE TAB 1: QUICK START -->
+        <div id="guide-panel-quickstart" class="guide-panel" role="tabpanel">
+          <h4 class="guide-section-label">Start Studying in 3 Simple Steps</h4>
+          <div class="guide-steps-grid">
+            <div class="guide-step-card">
+              <div class="guide-step-num">1</div>
+              <div class="guide-step-copy">
+                <strong>Join Your Class Section</strong>
+                <p>Ask your class officer or teacher for your section invite code (like <code>3B-7K4M</code>), tap <strong>+ Join Section</strong>, and unlock your class reviewers right away.</p>
+              </div>
+            </div>
+            <div class="guide-step-card">
+              <div class="guide-step-num">2</div>
+              <div class="guide-step-copy">
+                <strong>Pick a Reviewer or Flip Flashcards</strong>
+                <p>Open any unlocked reviewer in <strong>Single View</strong>, <strong>All Questions</strong>, or <strong>3D Flashcards</strong>. Turn on <em>Study Mode</em> to see answers immediately while learning.</p>
+              </div>
+            </div>
+            <div class="guide-step-card">
+              <div class="guide-step-num">3</div>
+              <div class="guide-step-copy">
+                <strong>Earn XP &amp; Fix Weak Spots</strong>
+                <p>Every finished session builds your daily streak, awards XP, and remembers missed questions so you can drill your <strong>Weakest Questions</strong> before exam day.</p>
+              </div>
+            </div>
+          </div>
+
+          <h4 class="guide-section-label">The 4 Reviewer Library Tabs Explained</h4>
+          <div class="guide-info-grid">
+            <div class="guide-info-card">
+              <span class="badge badge-user">Section Reviewers</span>
+              <p>Shared reviewers posted inside the class section(s) you joined. Only members of that section can see them.</p>
+            </div>
+            <div class="guide-info-card">
+              <span class="badge badge-admin">Admin Vault</span>
+              <p>Official exam vaults distributed by Administrators. Locked vaults open once you enter the clearance password.</p>
+            </div>
+            <div class="guide-info-card">
+              <span class="badge badge-private">My Personal Library</span>
+              <p>Your own personal reviewers and duplicated copies. Only you can edit or delete your private items.</p>
+            </div>
+            <div class="guide-info-card">
+              <span class="badge badge-visibility badge-visibility-public">Public &amp; Shared</span>
+              <p>Public reviewers open to everyone, plus classmate reviewers you unlocked using a <code>SHR-XXXX</code> Share Code.</p>
+            </div>
+          </div>
+
+          <div class="guide-jump-row">
+            <button type="button" class="btn-gold btn-sm" data-guide-go="join">+ Join a Section</button>
+            <button type="button" class="btn-primary btn-sm" data-guide-go="library">Browse Reviewers</button>
+            <button type="button" class="btn-secondary btn-sm" data-guide-go="creator">+ Create a Reviewer</button>
+          </div>
+        </div>
+
+        <!-- GUIDE TAB 2: STUDY & FLASHCARDS -->
+        <div id="guide-panel-study" class="guide-panel hidden" role="tabpanel">
+          <h4 class="guide-section-label">Choose How You Like to Study</h4>
+          <div class="guide-info-grid">
+            <div class="guide-info-card">
+              <strong>Single View vs All Questions</strong>
+              <p>Use <strong>Single View</strong> to focus on one question at a time, or switch to <strong>All Questions</strong> to scroll the full list and search by keyword.</p>
+            </div>
+            <div class="guide-info-card">
+              <strong>Interactive 3D Flashcards</strong>
+              <p>Click the card or press <kbd class="guide-kbd">Space</kbd> to flip. Rate each card <em>Got It ✓</em> or <em>Still Learning ↻</em>, then drill only your <strong>Still Learning</strong> pile!</p>
+            </div>
+            <div class="guide-info-card">
+              <strong>Study Mode (Instant Answers)</strong>
+              <p>Flip <strong>Study Mode: ON</strong> when reading a reviewer for the first time — the right answer and explanation highlight immediately.</p>
+            </div>
+            <div class="guide-info-card">
+              <strong>Exam Sim + Countdown Timer</strong>
+              <p>Turn <strong>Exam Sim: ON</strong> to hide answers until you click <em>Submit &amp; Grade</em>. Add a <strong>15, 30, or 60 min timer</strong> for real exam pressure.</p>
+            </div>
+            <div class="guide-info-card">
+              <strong>Normal vs Random Order</strong>
+              <p>Study in exact page order (<strong>Normal Order</strong>) or shuffle both questions and A–D choices (<strong>Random Order</strong>) to stop memorizing positions.</p>
+            </div>
+            <div class="guide-info-card">
+              <strong>Flagging &amp; Targeted Sprints</strong>
+              <p>Press <kbd class="guide-kbd">F</kbd> on tricky items to review flagged questions later, or pick <strong>Quick 10</strong>, <strong>Sprint 20</strong>, or <strong>Weakest Questions</strong>.</p>
+            </div>
+          </div>
+
+          <h4 class="guide-section-label">Keyboard Shortcuts Cheat Sheet</h4>
+          <div class="guide-kbd-grid">
+            <div class="guide-kbd-row"><span><kbd class="guide-kbd">A</kbd>–<kbd class="guide-kbd">D</kbd> or <kbd class="guide-kbd">1</kbd>–<kbd class="guide-kbd">4</kbd></span><span>Pick a multiple-choice answer</span></div>
+            <div class="guide-kbd-row"><span><kbd class="guide-kbd">←</kbd> / <kbd class="guide-kbd">→</kbd></span><span>Previous or Next question / card</span></div>
+            <div class="guide-kbd-row"><span><kbd class="guide-kbd">Space</kbd></span><span>Flip Flashcard (or jump to next question)</span></div>
+            <div class="guide-kbd-row"><span><kbd class="guide-kbd">F</kbd></span><span>Flag or unflag current item</span></div>
+            <div class="guide-kbd-row"><span><kbd class="guide-kbd">?</kbd></span><span>Open or close this Beginner Guide</span></div>
+            <div class="guide-kbd-row"><span><kbd class="guide-kbd">Esc</kbd></span><span>Close any open pop-up modal</span></div>
+          </div>
+
+          <div class="guide-jump-row">
+            <button type="button" class="btn-primary btn-sm" data-guide-go="library">Go to Reviewers &amp; Start Studying</button>
+          </div>
+        </div>
+
+        <!-- GUIDE TAB 3: SECTIONS & PRIVACY -->
+        <div id="guide-panel-sections" class="guide-panel hidden" role="tabpanel">
+          <h4 class="guide-section-label">Understanding Sections &amp; Privacy</h4>
+          <div class="guide-steps-grid">
+            <div class="guide-step-card">
+              <div class="guide-step-num">1</div>
+              <div class="guide-step-copy">
+                <strong>What "Active Section" Controls</strong>
+                <p>The <strong>Active Section</strong> picker at the top filters your Home Dashboard, Reviewers, and Leaderboard to one class—or choose <em>"All Joined Sections — Only Yours"</em> to view all classes you belong to (outsiders' sections stay completely private).</p>
+              </div>
+            </div>
+            <div class="guide-step-card">
+              <div class="guide-step-num">2</div>
+              <div class="guide-step-copy">
+                <strong>Private vs Share Code vs Public</strong>
+                <p><strong>Private:</strong> only you can see it. <strong>Share Code:</strong> anyone with your <code>SHR-XXXX</code> code can unlock it. <strong>Public:</strong> any logged-in student can practice it in Public &amp; Shared.</p>
+              </div>
+            </div>
+            <div class="guide-step-card">
+              <div class="guide-step-num">3</div>
+              <div class="guide-step-copy">
+                <strong>Duplicate to My Library &amp; Fair XP</strong>
+                <p>Tap the <strong>⋮</strong> menu on any unlocked reviewer and click <strong>Duplicate to My Library</strong> to make your own editable copy! Leaderboard XP rewards completed sessions fairly—uncheck <em>"Show my name"</em> anytime to stay anonymous.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="guide-jump-row">
+            <button type="button" class="btn-gold btn-sm" data-guide-go="join">+ Join with Invite Code</button>
+            <button type="button" class="btn-secondary btn-sm" data-guide-go="sections">Open My Sections</button>
+          </div>
+        </div>
+
+        <!-- GUIDE TAB 4: CREATE & PDF AI -->
+        <div id="guide-panel-create" class="guide-panel hidden" role="tabpanel">
+          <h4 class="guide-section-label">3 Easy Ways to Build a Reviewer</h4>
+          <div class="guide-steps-grid">
+            <div class="guide-step-card">
+              <div class="guide-step-num">1</div>
+              <div class="guide-step-copy">
+                <strong>PDF Handouts → Auto</strong>
+                <p>Upload 1–15 lecture PDFs, pick your <strong>Grading Term</strong>, choose <strong>Exam</strong> (college A–D pattern) or <strong>Quiz</strong> (mix MCQ, Identification, Matching, True/False), then verify the grounded handout quotes before saving.</p>
+              </div>
+            </div>
+            <div class="guide-step-card">
+              <div class="guide-step-num">2</div>
+              <div class="guide-step-copy">
+                <strong>Exam Image → Verbatim</strong>
+                <p>Paste screenshots (<kbd class="guide-kbd">Ctrl+V</kbd> / <kbd class="guide-kbd">Cmd+V</kbd>) or upload photos of teacher exam papers to copy questions, options A–D, and marked answers word-for-word in exact page order.</p>
+              </div>
+            </div>
+            <div class="guide-step-card">
+              <div class="guide-step-num">3</div>
+              <div class="guide-step-copy">
+                <strong>Manual Builder &amp; Bulk Paste</strong>
+                <p>Craft questions by hand across all 4 types (Multiple Choice, True/False, Identification, Matching) or paste a JSON array via <strong>Bulk JSON Paste</strong>. Check <em>Save as Hidden Draft</em> while still editing!</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="guide-jump-row">
+            <button type="button" class="btn-primary btn-sm" data-guide-go="creator">Open Reviewer Forge</button>
+          </div>
+        </div>
+
+        <!-- GUIDE TAB 5: ADMIN POWERS (ADMINS ONLY) -->
+        <div id="guide-panel-admin" class="guide-panel hidden" role="tabpanel">
+          <h4 class="guide-section-label">Sovereign Admin Command Center Guide</h4>
+          <div class="guide-info-grid">
+            <div class="guide-info-card">
+              <strong>Global Broadcast Banner</strong>
+              <p>Post a gold platform-wide announcement onto every student's Home Dashboard, or clear it in one click from <em>Overview &amp; Broadcast</em>.</p>
+            </div>
+            <div class="guide-info-card">
+              <strong>Users, Approvals &amp; Resets</strong>
+              <p>Toggle account-approval gating, click <strong>Approve All Pending</strong>, create accounts directly, or use <strong>Reset Password</strong> and <strong>Reset XP</strong> (reviewers are never deleted).</p>
+            </div>
+            <div class="guide-info-card">
+              <strong>All-Reviewers Moderation Hub</strong>
+              <p>Search every reviewer platform-wide to <strong>Study</strong>, <strong>Pin/Unpin</strong>, <strong>Hide/Publish</strong>, <strong>Move</strong> across spaces, or <strong>Delete</strong>.</p>
+            </div>
+            <div class="guide-info-card">
+              <strong>Sections &amp; Reports Inbox</strong>
+              <p>Rotate section invite codes, edit section announcements, safely delete sections (reviewers stay preserved!), and <strong>Resolve</strong> or <strong>Dismiss</strong> student question reports.</p>
+            </div>
+            <div class="guide-info-card">
+              <strong>Audit Log &amp; Safe Backup Restore</strong>
+              <p>Inspect the latest 100 admin actions in <em>Audit Log</em>, download a full JSON backup, or import backups strictly additively without overwriting existing data.</p>
+            </div>
+          </div>
+
+          <div class="guide-jump-row">
+            <button type="button" class="btn-gold btn-sm" data-guide-go="admin">Open Admin Command Center</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="guide-footer">
+        <button type="button" id="btn-guide-restore-onboarding" class="btn-secondary btn-sm" data-guide-go="onboarding">Show Home Quick-Start Checklist</button>
+        <button type="button" id="btn-guide-done" class="btn-primary btn-sm">Got It</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 12. ADMIN CREATE ACCOUNT MODAL ==================== -->
+  <div id="admin-create-user-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-admin modal-badge">Sovereign Account Provisioning</span>
+      <h3 class="modal-title">Create User Account</h3>
+      <p class="modal-desc">
+        Create a new student or administrator account directly without waiting for public registration.
+      </p>
+      <div id="admin-create-user-error" class="alert alert-error hidden"></div>
+      <form id="admin-create-user-form">
+        <div class="form-group">
+          <label for="admin-new-display">Display Name</label>
+          <input type="text" id="admin-new-display" placeholder="e.g., Maria Santos" maxlength="80" required />
+        </div>
+        <div class="form-group">
+          <label for="admin-new-username">Username</label>
+          <input type="text" id="admin-new-username" placeholder="letters, numbers, _, ., -" maxlength="50" required />
+        </div>
+        <div class="form-group">
+          <label for="admin-new-password">Password (6–72 chars)</label>
+          <div class="password-field">
+            <input type="password" id="admin-new-password" minlength="6" maxlength="72" placeholder="Set initial password" required />
+            <button type="button" class="password-toggle" data-toggle-pass="admin-new-password" aria-label="Show password">Show</button>
+          </div>
+        </div>
+        <div class="admin-modal-two-col">
+          <div class="form-group">
+            <label for="admin-new-role">Role</label>
+            <select id="admin-new-role">
+              <option value="user">User (Student)</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="admin-new-status">Initial Status</label>
+            <select id="admin-new-status">
+              <option value="approved">Approved</option>
+              <option value="pending">Pending</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-admin-create-user" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" id="btn-submit-admin-create-user" class="btn-gold btn-sm">Create Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 13. ADMIN RESET USER PASSWORD MODAL ==================== -->
+  <div id="admin-reset-pass-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-admin modal-badge">Account Recovery</span>
+      <h3 class="modal-title">Reset User Password</h3>
+      <p id="admin-reset-pass-target" class="modal-desc">
+        Enter a new password for this account.
+      </p>
+      <div id="admin-reset-pass-error" class="alert alert-error hidden"></div>
+      <form id="admin-reset-pass-form">
+        <div class="form-group">
+          <label for="admin-reset-pass-input">New Password (6–72 chars)</label>
+          <div class="password-field">
+            <input type="password" id="admin-reset-pass-input" minlength="6" maxlength="72" placeholder="Enter new password..." required />
+            <button type="button" class="password-toggle" data-toggle-pass="admin-reset-pass-input" aria-label="Show password">Show</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-admin-reset-pass" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" id="btn-submit-admin-reset-pass" class="btn-gold btn-sm">Reset Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 14. ADMIN MOVE REVIEWER MODAL ==================== -->
+  <div id="admin-move-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-admin modal-badge">Admin Reviewer Relocation</span>
+      <h3 id="admin-move-title" class="modal-title">Move Reviewer</h3>
+      <p class="modal-desc">
+        Relocate this reviewer to any class section, the Admin Distributed Vault, or the owner's Personal Library.
+      </p>
+      <div id="admin-move-error" class="alert alert-error hidden"></div>
+      <form id="admin-move-form">
+        <div class="form-group">
+          <label for="admin-move-destination">Destination</label>
+          <select id="admin-move-destination" required></select>
+        </div>
+        <div id="admin-move-clear-lock-wrap" class="form-group hidden">
+          <div class="checkbox-row">
+            <input type="checkbox" id="chk-admin-move-clear-lock" checked />
+            <label for="chk-admin-move-clear-lock">Clear legacy password lock so section members can study freely</label>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-admin-move" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" id="btn-submit-admin-move" class="btn-gold btn-sm">Move Reviewer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 15. ADMIN EDIT SECTION ANNOUNCEMENT MODAL ==================== -->
+  <div id="admin-section-announce-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <span class="badge badge-admin modal-badge">Section Oversight</span>
+      <h3 id="admin-sec-announce-title" class="modal-title">Edit Section Announcement</h3>
+      <p class="modal-desc">
+        Update the pinned announcement shown to members of this section, or leave blank to clear it.
+      </p>
+      <div id="admin-sec-announce-error" class="alert alert-error hidden"></div>
+      <form id="admin-section-announce-form">
+        <div class="form-group">
+          <label for="admin-sec-announce-input">Pinned Announcement (max 500 chars)</label>
+          <textarea id="admin-sec-announce-input" rows="3" maxlength="500" placeholder="Enter announcement for this section..."></textarea>
+        </div>
+        <div class="form-group">
+          <div class="checkbox-row">
+            <input type="checkbox" id="chk-admin-sec-require-approval" />
+            <label for="chk-admin-sec-require-approval">Require approval before new joiners access section reviewers</label>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-admin-sec-announce" class="btn-secondary btn-sm">Cancel</button>
+          <button type="submit" id="btn-submit-admin-sec-announce" class="btn-gold btn-sm">Save Changes</button>
         </div>
       </form>
     </div>
