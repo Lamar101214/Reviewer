@@ -36,15 +36,17 @@ function syncSectionContextBar() {
   if (select) {
     const sections = Array.isArray(state.sections) ? state.sections : [];
     const expectedLen = sections.length + 1;
+    const allLabel = `All Joined Sections — Only Yours (${sections.length})`;
     const needsRebuild =
       select.options.length !== expectedLen ||
+      select.options[0]?.textContent !== allLabel ||
       sections.some((sec, idx) => select.options[idx + 1]?.value !== sec.id);
 
     if (needsRebuild) {
       select.innerHTML = '';
       const allOpt = document.createElement('option');
       allOpt.value = 'all';
-      allOpt.textContent = sections.length > 0 ? `All My Sections (${sections.length})` : 'All My Sections';
+      allOpt.textContent = allLabel;
       select.appendChild(allOpt);
 
       sections.forEach(sec => {

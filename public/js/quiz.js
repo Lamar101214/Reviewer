@@ -9,6 +9,7 @@ const STORAGE_KEY_AUTO_NEXT = 'syntax3b_auto_next';
 const STORAGE_KEY_PROG_PREFIX = 'syntax3b_prog_';
 const AUTO_NEXT_DELAY_MS = 650;
 const WORKSPACE_VIEWS = ['dashboard', 'library', 'leaderboard', 'sections', 'creator', 'admin'];
+const EXAM_TIMER_OPTIONS = [0, 15, 30, 60];
 
 let keyboardListenerAttached = false;
 let sessionListenerAttached = false;
@@ -21,6 +22,41 @@ let attemptSubmittedForSession = false;
 let lastSprintSelectValue = '0';
 let pendingReportContext = null;
 let draftInputs = {};
+let examTimeLimitMinutes = 0;
+let examAutoSubmitting = false;
+let flashcardFlipped = false;
+let flashcardRatings = {};
+let flashcardSubsetOrigIndices = null;
+let flashcardIndex = 0;
+let flashcardCompleted = false;
+
+function resetFlashcardState() {
+  flashcardFlipped = false;
+  flashcardRatings = {};
+  flashcardSubsetOrigIndices = null;
+  flashcardIndex = 0;
+  flashcardCompleted = false;
+}
+
+function getFlashcardDeck(items = getActiveItems()) {
+  if (Array.isArray(flashcardSubsetOrigIndices) && flashcardSubsetOrigIndices.length > 0) {
+    const allowed = new Set(flashcardSubsetOrigIndices);
+    const subset = items.filter(it => it && allowed.has(it.origIndex));
+    if (subset.length > 0) return subset;
+  }
+  return items;
+}
+
+function getFlashcardCounts(deck) {
+  let mastered = 0;
+  let learning = 0;
+  for (const item of deck) {
+    const rating = flashcardRatings[item.origIndex];
+    if (rating === 'mastered') mastered++;
+    else if (rating === 'learning') learning++;
+  }
+  return { mastered, learning, rated: mastered + learning, total: deck.length };
+}
 
 function getQuestionType(q) {
   const raw = typeof q?.type === 'string' ? q.type.trim().toLowerCase() : 'mcq';
@@ -220,6 +256,7 @@ function saveQuizProgress() {
     questionCount: (reviewer.questions || []).length,
     quizOrder: state.quizOrder === 'random' ? 'random' : 'normal',
     quizPracticeMode: isExamMode() ? 'exam' : 'study',
+    examTimeLimitMinutes: isExamMode() ? examTimeLimitMinutes : 0,
     quizSprintSize: Number(state.quizSprintSize) || 0,
     retryMissedOnly: Boolean(state.retryMissedOnly),
     drillMode: state.drillMode || null,
@@ -328,6 +365,9 @@ function loadQuizProgress(userId, reviewerId, questions) {
       : [];
 
     const safeElapsed = Math.max(0, Math.floor(Number(saved.elapsedSeconds) || 0));
+    const rawLimit = Number(saved.examTimeLimitMinutes);
+    const safeExamLimit =
+      savedPracticeMode === 'exam' && EXAM_TIMER_OPTIONS.includes(rawLimit) ? rawLimit : 0;
     const allowedDrills = new Set(['flagged', 'missed', 'sprint', 'weakest']);
     const drillMode = allowedDrills.has(saved.drillMode)
       ? saved.drillMode
@@ -337,6 +377,7 @@ function loadQuizProgress(userId, reviewerId, questions) {
     return {
       quizOrder: saved.quizOrder === 'random' ? 'random' : 'normal',
       quizPracticeMode: savedPracticeMode,
+      examTimeLimitMinutes: safeExamLimit,
       quizSprintSize,
       drillMode,
       itemSpecs: saved.itemSpecs,
@@ -441,7 +482,15 @@ function formatDuration(totalSeconds) {
 function renderTimerDisplay() {
   const timerEl = document.getElementById('quiz-timer');
   if (!timerEl) return;
-  timerEl.textContent = `⏱ ${formatDuration(state.quizElapsedSec)}`;
+  const limitSec = isExamPending() && examTimeLimitMinutes > 0 ? examTimeLimitMinutes * 60 : 0;
+  if (limitSec > 0) {
+    const remainingSec = Math.max(0, limitSec - (Number(state.quizElapsedSec) || 0));
+    timerEl.textContent = `⏱ ${formatDuration(remainingSec)} left`;
+    timerEl.classList.toggle('quiz-timer-warn', remainingSec < 120);
+  } else {
+    timerEl.textContent = `⏱ ${formatDuration(state.quizElapsedSec)}`;
+    timerEl.classList.remove('quiz-timer-warn');
+  }
 }
 
 function stopQuizTimer() {
@@ -461,6 +510,7 @@ function resetAndStartQuizTimer(initialSeconds = 0) {
     clearInterval(quizTimerIntervalId);
     quizTimerIntervalId = null;
   }
+  examAutoSubmitting = false;
   const safeInit = Math.max(0, Math.floor(Number(initialSeconds) || 0));
   state.quizElapsedSec = safeInit;
   const items = getActiveItems();
@@ -480,6 +530,14 @@ function resetAndStartQuizTimer(initialSeconds = 0) {
     if (state.quizStartedAt) {
       state.quizElapsedSec = Math.max(0, Math.floor((Date.now() - state.quizStartedAt) / 1000));
       renderTimerDisplay();
+      if (isExamPending() && examTimeLimitMinutes > 0 && !examAutoSubmitting) {
+        const limitSec = examTimeLimitMinutes * 60;
+        if (state.quizElapsedSec >= limitSec) {
+          examAutoSubmitting = true;
+          state.quizElapsedSec = limitSec;
+          submitExamSession({ autoSubmitted: true });
+        }
+      }
     }
   }, 1000);
 }
@@ -639,13 +697,24 @@ function syncStudyButton() {
   studyBtn.setAttribute('aria-pressed', String(active));
 }
 
+function syncExamTimerSelect() {
+  const timerSelect = document.getElementById('exam-timer-select');
+  if (!timerSelect) return;
+  const show = isExamMode();
+  timerSelect.classList.toggle('hidden', !show);
+  timerSelect.value = String(examTimeLimitMinutes);
+  timerSelect.disabled = Boolean(state.examSubmitted);
+}
+
 function syncExamModeButton() {
   const examBtn = document.getElementById('btn-mode-exam');
-  if (!examBtn) return;
-  const active = isExamMode();
-  examBtn.textContent = `Exam Sim: ${active ? 'ON' : 'OFF'}`;
-  examBtn.className = active ? 'btn-gold btn-sm' : 'btn-secondary btn-sm';
-  examBtn.setAttribute('aria-pressed', String(active));
+  if (examBtn) {
+    const active = isExamMode();
+    examBtn.textContent = `Exam Sim: ${active ? 'ON' : 'OFF'}`;
+    examBtn.className = active ? 'btn-gold btn-sm' : 'btn-secondary btn-sm';
+    examBtn.setAttribute('aria-pressed', String(active));
+  }
+  syncExamTimerSelect();
 }
 
 function syncSprintSelect() {
@@ -668,7 +737,7 @@ function syncExamSubmitBar(items = getActiveItems()) {
 
   const total = items.length;
   const answeredCount = countAnsweredItems(items);
-  const showBar = isExamPending() && total > 0 && answeredCount >= 1;
+  const showBar = state.quizViewMode !== 'flashcards' && isExamPending() && total > 0 && answeredCount >= 1;
 
   submitBar.classList.toggle('hidden', !showBar);
   submitBtn.classList.toggle('hidden', !showBar);
@@ -696,21 +765,39 @@ function syncFlaggedButton() {
 function syncViewButtons() {
   const singleBtn = document.getElementById('btn-view-single');
   const allBtn = document.getElementById('btn-view-all');
-  const isSingle = state.quizViewMode === 'single';
+  const flashcardsBtn = document.getElementById('btn-view-flashcards');
+  const mode = state.quizViewMode || 'single';
   if (singleBtn) {
-    singleBtn.className = isSingle ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
-    singleBtn.setAttribute('aria-pressed', String(isSingle));
+    const active = mode === 'single';
+    singleBtn.className = active ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+    singleBtn.setAttribute('aria-pressed', String(active));
   }
   if (allBtn) {
-    allBtn.className = isSingle ? 'btn-secondary btn-sm' : 'btn-primary btn-sm';
-    allBtn.setAttribute('aria-pressed', String(!isSingle));
+    const active = mode === 'all';
+    allBtn.className = active ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+    allBtn.setAttribute('aria-pressed', String(active));
+  }
+  if (flashcardsBtn) {
+    const active = mode === 'flashcards';
+    flashcardsBtn.className = active ? 'btn-primary btn-sm' : 'btn-secondary btn-sm';
+    flashcardsBtn.setAttribute('aria-pressed', String(active));
   }
 }
 
-function syncPillsCollapse(total = getActiveItems().length) {
+function syncShortcutsHint() {
+  const hintEl = document.getElementById('quiz-shortcuts-hint');
+  if (!hintEl) return;
+  if (state.quizViewMode === 'flashcards') {
+    hintEl.innerHTML = 'Shortcuts: <kbd>Space</kbd> / <kbd>Enter</kbd> flip • <kbd>←</kbd> / <kbd>→</kbd> prev/next • <kbd>1</kbd> Still Learning • <kbd>2</kbd> Got It • <kbd>F</kbd> flag';
+  } else {
+    hintEl.innerHTML = 'Shortcuts: <kbd>A–D</kbd> or <kbd>1–4</kbd> answer • <kbd>←</kbd> / <kbd>→</kbd> navigate • <kbd>Enter</kbd> / <kbd>Space</kbd> next • <kbd>F</kbd> flag';
+  }
+}
+
+function syncPillsCollapse(total = getActiveItems().length, progressCount = null) {
   const pillsEl = document.getElementById('quiz-pills');
   const toggleBtn = document.getElementById('btn-toggle-pills');
-  const answeredCount = countAnsweredItems(getActiveItems());
+  const doneCount = progressCount !== null ? progressCount : countAnsweredItems(getActiveItems());
   const shouldCollapse = !mobilePillsExpanded && total > 10;
 
   if (pillsEl) {
@@ -720,7 +807,7 @@ function syncPillsCollapse(total = getActiveItems().length) {
     toggleBtn.classList.toggle('hidden', total <= 10);
     toggleBtn.textContent = mobilePillsExpanded
       ? `Hide Question Map (${total}) ▴`
-      : `Question Map (${answeredCount}/${total}) ▾`;
+      : `Question Map (${doneCount}/${total}) ▾`;
     toggleBtn.setAttribute('aria-expanded', String(mobilePillsExpanded));
   }
 }
@@ -746,8 +833,16 @@ function updateQuizMeta() {
   }
 
   parts.push(isRandomOrder() ? 'Random Order' : 'Normal Order');
-  if (isExamMode()) {
-    parts.push(state.examSubmitted ? 'Exam Graded' : 'Exam Simulation');
+  if (state.quizViewMode === 'flashcards') {
+    parts.push('Flashcards');
+  } else if (isExamMode()) {
+    if (state.examSubmitted) {
+      parts.push('Exam Graded');
+    } else if (examTimeLimitMinutes > 0) {
+      parts.push(`Exam Simulation (${examTimeLimitMinutes}m Limit)`);
+    } else {
+      parts.push('Exam Simulation');
+    }
   }
 
   const creatorHtml = (state.activeQuiz.ownerUsername || state.activeQuiz.ownerRole)
@@ -876,30 +971,43 @@ function submitStudyAttempt(items) {
     });
 }
 
-function submitExamSession() {
+function submitExamSession({ autoSubmitted = false } = {}) {
   if (!state.activeQuiz || !isExamPending()) return;
   const items = getActiveItems();
   const total = items.length;
   const answeredCount = countAnsweredItems(items);
 
-  if (answeredCount === 0) {
-    showToast('Select at least one answer before submitting the exam.', 'info');
-    return;
-  }
+  if (!autoSubmitted) {
+    if (answeredCount === 0) {
+      showToast('Select at least one answer before submitting the exam.', 'info');
+      return;
+    }
 
-  if (answeredCount < total) {
-    const remaining = total - answeredCount;
-    const confirmed = confirm(
-      `You still have ${remaining} unanswered question${remaining === 1 ? '' : 's'}. Submit exam and grade now?`
-    );
-    if (!confirmed) return;
+    if (answeredCount < total) {
+      const remaining = total - answeredCount;
+      const confirmed = confirm(
+        `You still have ${remaining} unanswered question${remaining === 1 ? '' : 's'}. Submit exam and grade now?`
+      );
+      if (!confirmed) return;
+    }
   }
 
   state.examSubmitted = true;
+  examAutoSubmitting = false;
   clearAutoNextTimer();
   stopQuizTimer();
   clearQuizProgress();
+
+  if (autoSubmitted && state.quizViewMode === 'flashcards') {
+    state.quizViewMode = 'single';
+    syncViewButtons();
+  }
+
   renderQuiz();
+
+  if (autoSubmitted) {
+    showToast("Time's up! Exam submitted automatically.", 'warning');
+  }
 
   const summaryEl = document.getElementById('quiz-summary');
   if (summaryEl && !summaryEl.classList.contains('hidden')) {
@@ -934,6 +1042,7 @@ function startFlaggedDrill() {
   state.userAnswers = {};
   draftInputs = {};
   state.currentQIndex = 0;
+  resetFlashcardState();
   clearQuizProgress();
   syncSprintSelect();
   hideSummary();
@@ -979,6 +1088,7 @@ async function startPracticeLengthSelection(rawVal) {
     state.userAnswers = {};
     draftInputs = {};
     state.currentQIndex = 0;
+    resetFlashcardState();
     clearQuizProgress();
     hideSummary();
     resetAndStartQuizTimer();
@@ -1018,6 +1128,7 @@ async function startPracticeLengthSelection(rawVal) {
       state.userAnswers = {};
       draftInputs = {};
       state.currentQIndex = 0;
+      resetFlashcardState();
       clearQuizProgress();
       hideSummary();
       resetAndStartQuizTimer();
@@ -1129,6 +1240,11 @@ function formatMissedSummaryPair(item, picked) {
 function renderSummary(items, correctCount) {
   const summaryEl = document.getElementById('quiz-summary');
   if (!summaryEl) return;
+
+  if (state.quizViewMode === 'flashcards') {
+    hideSummary();
+    return;
+  }
 
   const total = items.length;
   const answeredCount = countAnsweredItems(items);
@@ -1262,6 +1378,7 @@ function renderSummary(items, correctCount) {
       state.userAnswers = {};
       draftInputs = {};
       state.currentQIndex = 0;
+      resetFlashcardState();
       clearQuizProgress();
       syncSprintSelect();
       hideSummary();
@@ -1293,6 +1410,7 @@ function restartFullQuiz({ silentToast = false } = {}) {
   attemptSubmittedForSession = false;
   state.examSubmitted = false;
   state.quizSprintSize = 0;
+  resetFlashcardState();
   clearQuizProgress();
   const prevItems = getActiveItems();
   setDrillMode(null);
@@ -1313,6 +1431,358 @@ function restartFullQuiz({ silentToast = false } = {}) {
   }
 }
 
+function toggleFlashcardFlip() {
+  if (state.quizViewMode !== 'flashcards' || flashcardCompleted) return;
+  flashcardFlipped = !flashcardFlipped;
+  const cardEl = document.querySelector('#quiz-body .flashcard');
+  const ratingBar = document.querySelector('#quiz-body .flashcard-rating-bar');
+  const flipBtn = document.querySelector('#quiz-body [data-fc-action="flip"]');
+  if (cardEl) {
+    cardEl.classList.toggle('is-flipped', flashcardFlipped);
+    cardEl.setAttribute('aria-pressed', String(flashcardFlipped));
+  }
+  if (ratingBar) {
+    ratingBar.classList.toggle('hidden', !flashcardFlipped);
+  }
+  if (flipBtn) {
+    flipBtn.textContent = flashcardFlipped ? 'Show Front' : 'Reveal Answer';
+  }
+}
+
+function rateCurrentFlashcard(rating) {
+  if (state.quizViewMode !== 'flashcards' || flashcardCompleted) return;
+  const deck = getFlashcardDeck();
+  if (deck.length === 0) return;
+
+  const safeIdx = Math.max(0, Math.min(deck.length - 1, flashcardIndex));
+  const currentItem = deck[safeIdx];
+  if (!currentItem) return;
+
+  flashcardRatings[currentItem.origIndex] = rating === 'mastered' ? 'mastered' : 'learning';
+  flashcardFlipped = false;
+
+  const allRated = deck.every(it => Boolean(flashcardRatings[it.origIndex]));
+  if (allRated) {
+    flashcardCompleted = true;
+    renderQuiz();
+    return;
+  }
+
+  if (safeIdx < deck.length - 1) {
+    flashcardIndex = safeIdx + 1;
+  } else {
+    const nextUnrated = deck.findIndex(it => !flashcardRatings[it.origIndex]);
+    flashcardIndex = nextUnrated !== -1 ? nextUnrated : safeIdx;
+  }
+  if (!flashcardSubsetOrigIndices) {
+    state.currentQIndex = flashcardIndex;
+  }
+  renderQuiz();
+}
+
+function navigateFlashcard(delta) {
+  if (state.quizViewMode !== 'flashcards') return;
+  const deck = getFlashcardDeck();
+  if (deck.length === 0) return;
+
+  if (flashcardCompleted && delta < 0) {
+    flashcardCompleted = false;
+    flashcardFlipped = false;
+    flashcardIndex = deck.length - 1;
+    if (!flashcardSubsetOrigIndices) {
+      state.currentQIndex = flashcardIndex;
+    }
+    renderQuiz();
+    return;
+  }
+
+  if (flashcardCompleted) return;
+  const nextIdx = flashcardIndex + delta;
+  if (nextIdx >= 0 && nextIdx < deck.length) {
+    flashcardIndex = nextIdx;
+    flashcardFlipped = false;
+    if (!flashcardSubsetOrigIndices) {
+      state.currentQIndex = flashcardIndex;
+    }
+    renderQuiz();
+  }
+}
+
+function buildFlashcardFrontPreviewHtml(item) {
+  const q = item.q || {};
+  const qType = getQuestionType(q);
+  if (qType === 'mcq') {
+    const optionOrder = getOptionOrder(item);
+    return `
+      <div class="flashcard-choices-preview">
+        ${optionOrder.map((origLetter, dIdx) => `
+          <div class="flashcard-choice-row">
+            <span class="opt-letter">${LETTERS[dIdx]}.</span>
+            <span>${escapeHtml(q.options?.[origLetter] ?? '')}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+  if (qType === 'matching') {
+    const pairs = Array.isArray(q.pairs) ? q.pairs : [];
+    if (pairs.length === 0) return '';
+    return `
+      <div class="flashcard-matching-preview">
+        ${pairs.map((pair, idx) => `
+          <div class="flashcard-match-item">
+            <span class="opt-letter">${idx + 1}</span>
+            <span>${escapeHtml(pair?.left ?? '')}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+  if (qType === 'true_false') {
+    return `
+      <div class="flashcard-tf-preview">
+        <span class="badge badge-private">TRUE</span>
+        <span class="badge badge-private">FALSE</span>
+      </div>
+    `;
+  }
+  return '<div class="flashcard-id-hint">Think of the exact answer before revealing the back.</div>';
+}
+
+function buildFlashcardBackAnswerHtml(item) {
+  const q = item.q || {};
+  const qType = getQuestionType(q);
+
+  if (qType === 'true_false') {
+    const expected = String(q.answer ?? '').trim().toUpperCase();
+    return `
+      <div class="flashcard-answer-box">
+        <div class="flashcard-answer-label">Correct Answer</div>
+        <div class="flashcard-answer-main flashcard-answer-tf">${escapeHtml(expected)}</div>
+      </div>
+    `;
+  }
+
+  if (qType === 'identification') {
+    const accepted = Array.isArray(q.acceptedAnswers) ? q.acceptedAnswers.filter(Boolean) : [];
+    const altHtml = accepted.length > 0
+      ? `<div class="flashcard-answer-alt">Also accepted: ${escapeHtml(accepted.join(', '))}</div>`
+      : '';
+    return `
+      <div class="flashcard-answer-box">
+        <div class="flashcard-answer-label">Correct Answer</div>
+        <div class="flashcard-answer-main">${escapeHtml(q.answer ?? '')}</div>
+        ${altHtml}
+      </div>
+    `;
+  }
+
+  if (qType === 'matching') {
+    const pairs = Array.isArray(q.pairs) ? q.pairs : [];
+    return `
+      <div class="flashcard-answer-box">
+        <div class="flashcard-answer-label">Correct Matches</div>
+        <div class="flashcard-matching-answers">
+          ${pairs.map((pair, idx) => `
+            <div class="flashcard-match-pair">
+              <span class="flashcard-match-left">${idx + 1}. ${escapeHtml(pair?.left ?? '')}</span>
+              <span class="flashcard-match-arrow">→</span>
+              <span class="flashcard-match-right">${escapeHtml(pair?.right ?? '')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  const optionOrder = getOptionOrder(item);
+  const correctDispIdx = optionOrder.indexOf(q.answer);
+  const correctDispLetter = correctDispIdx >= 0 ? LETTERS[correctDispIdx] : (q.answer || '');
+  const correctText = q.options?.[q.answer] ?? '';
+  return `
+    <div class="flashcard-answer-box">
+      <div class="flashcard-answer-label">Correct Answer</div>
+      <div class="flashcard-answer-main">
+        <span class="opt-letter">${escapeHtml(correctDispLetter)}.</span>
+        <span>${escapeHtml(correctText)}</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderFlashcardsView(bodyEl, items, flaggedSet) {
+  const deck = getFlashcardDeck(items);
+  if (deck.length === 0) return;
+
+  if (flashcardIndex >= deck.length) flashcardIndex = deck.length - 1;
+  if (flashcardIndex < 0) flashcardIndex = 0;
+
+  const counts = getFlashcardCounts(deck);
+  const isDrillSubset = Boolean(flashcardSubsetOrigIndices && flashcardSubsetOrigIndices.length > 0);
+
+  const statusBar = document.createElement('div');
+  statusBar.className = 'flashcard-status-bar';
+  statusBar.innerHTML = `
+    <div class="flashcard-status-left">
+      <span class="flashcard-counter">${flashcardCompleted ? `Completed ${deck.length} Cards` : `Card ${flashcardIndex + 1} / ${deck.length}`}</span>
+      ${isDrillSubset ? '<span class="badge badge-admin">Still Learning Drill</span>' : ''}
+    </div>
+    <div class="flashcard-progress-text">
+      Mastered: <strong>${counts.mastered} / ${counts.total}</strong> • Still Learning: <strong>${counts.learning}</strong>
+    </div>
+  `;
+  bodyEl.appendChild(statusBar);
+
+  if (flashcardCompleted) {
+    const learningOrigIndices = deck
+      .filter(it => flashcardRatings[it.origIndex] === 'learning')
+      .map(it => it.origIndex);
+    const allMastered = learningOrigIndices.length === 0;
+
+    const summaryCard = document.createElement('div');
+    summaryCard.className = 'card flashcard-summary';
+    summaryCard.innerHTML = `
+      <div class="flashcard-summary-badges">
+        <span class="badge ${allMastered ? 'badge-user' : 'badge-admin'}">${allMastered ? 'All Mastered ✓' : 'Round Complete'}</span>
+        ${isDrillSubset ? '<span class="badge badge-private">Still Learning Drill</span>' : ''}
+      </div>
+      <h3 class="flashcard-summary-title">${allMastered ? 'You mastered every card!' : 'Flashcards Round Complete'}</h3>
+      <p class="flashcard-summary-stats">
+        Mastered: <strong>${counts.mastered} / ${counts.total}</strong> • Still Learning: <strong>${counts.learning}</strong>
+      </p>
+      <div class="flashcard-summary-actions">
+        ${learningOrigIndices.length > 0
+          ? `<button type="button" class="btn-gold" data-fc-action="drill-learning">Drill Still Learning (${learningOrigIndices.length})</button>`
+          : ''}
+        <button type="button" class="btn-primary" data-fc-action="restart">Restart Flashcards</button>
+      </div>
+    `;
+
+    const drillBtn = summaryCard.querySelector('[data-fc-action="drill-learning"]');
+    if (drillBtn) {
+      drillBtn.addEventListener('click', () => {
+        flashcardSubsetOrigIndices = learningOrigIndices.slice();
+        flashcardRatings = {};
+        flashcardIndex = 0;
+        flashcardFlipped = false;
+        flashcardCompleted = false;
+        renderQuiz();
+      });
+    }
+
+    const restartFcBtn = summaryCard.querySelector('[data-fc-action="restart"]');
+    if (restartFcBtn) {
+      restartFcBtn.addEventListener('click', () => {
+        resetFlashcardState();
+        state.currentQIndex = 0;
+        renderQuiz();
+      });
+    }
+
+    bodyEl.appendChild(summaryCard);
+    return;
+  }
+
+  const item = deck[flashcardIndex];
+  const q = item.q || {};
+  const qType = getQuestionType(q);
+  const displayNum = getDisplayQuestionNumber(item, flashcardIndex);
+  const isFlagged = flaggedSet.has(item.origIndex);
+  const currentRating = flashcardRatings[item.origIndex] || null;
+  const ratingBadgeHtml = currentRating === 'mastered'
+    ? '<span class="badge badge-user">Got It ✓</span>'
+    : (currentRating === 'learning' ? '<span class="badge badge-admin">Still Learning ↻</span>' : '');
+  const explHtml = q.explanation
+    ? `<div class="flashcard-explanation"><strong>Explanation:</strong> ${escapeHtml(q.explanation)}</div>`
+    : '';
+  const sourceHtml = q.sourceRef
+    ? `<div class="flashcard-source-ref">Source: ${escapeHtml(q.sourceRef)}</div>`
+    : '';
+
+  const scene = document.createElement('div');
+  scene.className = 'flashcard-scene';
+
+  const cardEl = document.createElement('div');
+  cardEl.className = `flashcard${flashcardFlipped ? ' is-flipped' : ''}`;
+  cardEl.tabIndex = 0;
+  cardEl.setAttribute('role', 'button');
+  cardEl.setAttribute('aria-pressed', String(flashcardFlipped));
+  cardEl.setAttribute('aria-label', `Flashcard question ${displayNum}. Tap or press Space to flip.`);
+
+  cardEl.innerHTML = `
+    <div class="flashcard-face flashcard-front">
+      <div class="flashcard-face-header">
+        <div class="flashcard-face-badges">
+          <span class="badge badge-private">Question #${escapeHtml(displayNum)}</span>
+          <span class="badge badge-visibility">${escapeHtml(getQuestionTypeLabel(qType))}</span>
+          ${ratingBadgeHtml}
+        </div>
+        <button type="button" class="btn-flag${isFlagged ? ' flagged' : ''}" data-fc-flag="true" aria-pressed="${isFlagged}" title="Flag question (F)">${isFlagged ? '★ Flagged' : '☆ Flag'}</button>
+      </div>
+      <div class="flashcard-body-content">
+        <div class="flashcard-question">${escapeHtml(q.question || '')}</div>
+        ${buildFlashcardFrontPreviewHtml(item)}
+      </div>
+      <div class="flashcard-flip-hint">Tap card or press Space to reveal answer</div>
+    </div>
+    <div class="flashcard-face flashcard-back">
+      <div class="flashcard-face-header">
+        <div class="flashcard-face-badges">
+          <span class="badge badge-user">Answer</span>
+          <span class="badge badge-private">Question #${escapeHtml(displayNum)}</span>
+          <span class="badge badge-visibility">${escapeHtml(getQuestionTypeLabel(qType))}</span>
+        </div>
+        <button type="button" class="btn-flag${isFlagged ? ' flagged' : ''}" data-fc-flag="true" aria-pressed="${isFlagged}" title="Flag question (F)">${isFlagged ? '★ Flagged' : '☆ Flag'}</button>
+      </div>
+      <div class="flashcard-body-content">
+        ${buildFlashcardBackAnswerHtml(item)}
+        ${explHtml}
+        ${sourceHtml}
+      </div>
+      <div class="flashcard-flip-hint">Tap card or press Space to flip back</div>
+    </div>
+  `;
+
+  cardEl.addEventListener('click', (e) => {
+    const flagTrigger = e.target.closest('[data-fc-flag]');
+    if (flagTrigger) {
+      e.stopPropagation();
+      toggleFlagForOrigIndex(item.origIndex);
+      return;
+    }
+    toggleFlashcardFlip();
+  });
+
+  scene.appendChild(cardEl);
+  bodyEl.appendChild(scene);
+
+  const ratingBar = document.createElement('div');
+  ratingBar.className = `flashcard-rating-bar${flashcardFlipped ? '' : ' hidden'}`;
+  ratingBar.innerHTML = `
+    <button type="button" class="btn-gold flashcard-rate-btn" data-fc-rate="learning">Still Learning ↻</button>
+    <button type="button" class="btn-primary flashcard-rate-btn" data-fc-rate="mastered">Got It ✓</button>
+  `;
+  ratingBar.querySelector('[data-fc-rate="learning"]').addEventListener('click', () => {
+    rateCurrentFlashcard('learning');
+  });
+  ratingBar.querySelector('[data-fc-rate="mastered"]').addEventListener('click', () => {
+    rateCurrentFlashcard('mastered');
+  });
+  bodyEl.appendChild(ratingBar);
+
+  const navBar = document.createElement('div');
+  navBar.className = 'flashcard-nav-bar';
+  navBar.innerHTML = `
+    <button type="button" class="btn-secondary btn-sm" data-fc-action="prev"${flashcardIndex === 0 ? ' disabled' : ''}>← Previous</button>
+    <button type="button" class="btn-secondary btn-sm" data-fc-action="flip">${flashcardFlipped ? 'Show Front' : 'Reveal Answer'}</button>
+    <button type="button" class="btn-secondary btn-sm" data-fc-action="next"${flashcardIndex >= deck.length - 1 ? ' disabled' : ''}>Next →</button>
+  `;
+  navBar.querySelector('[data-fc-action="prev"]').addEventListener('click', () => navigateFlashcard(-1));
+  navBar.querySelector('[data-fc-action="flip"]').addEventListener('click', () => toggleFlashcardFlip());
+  navBar.querySelector('[data-fc-action="next"]').addEventListener('click', () => navigateFlashcard(1));
+  bodyEl.appendChild(navBar);
+}
+
 export async function openQuizById(id) {
   try {
     const data = await api(`/api/reviewers/${encodeURIComponent(id)}`);
@@ -1322,6 +1792,9 @@ export async function openQuizById(id) {
     attemptSubmittedForSession = false;
     mobilePillsExpanded = false;
     draftInputs = {};
+    examTimeLimitMinutes = 0;
+    examAutoSubmitting = false;
+    resetFlashcardState();
     clearQuizSearch();
 
     const savedOrder = readStorage(STORAGE_KEY_ORDER, 'normal') === 'random' ? 'random' : 'normal';
@@ -1342,6 +1815,7 @@ export async function openQuizById(id) {
       state.shuffleQuestions = restored.quizOrder === 'random';
       state.shuffleOptions = restored.quizOrder === 'random';
       state.quizPracticeMode = restored.quizPracticeMode || 'study';
+      examTimeLimitMinutes = restored.examTimeLimitMinutes || 0;
       state.quizSprintSize = restored.quizSprintSize || 0;
       setDrillMode(restored.drillMode);
       state.quizItems = restored.itemSpecs.map(spec => ({
@@ -1353,11 +1827,16 @@ export async function openQuizById(id) {
       state.currentQIndex = restored.currentQIndex;
       state.flaggedQuestions = new Set(restored.flaggedOrigIndices);
       initialElapsedSec = restored.elapsedSeconds;
+      if (state.quizPracticeMode === 'exam' && examTimeLimitMinutes > 0) {
+        const maxInit = Math.max(0, (examTimeLimitMinutes * 60) - 1);
+        initialElapsedSec = Math.min(initialElapsedSec, maxInit);
+      }
     } else {
       state.userAnswers = {};
       state.currentQIndex = 0;
       state.flaggedQuestions = new Set();
       state.quizPracticeMode = 'study';
+      examTimeLimitMinutes = 0;
       state.quizSprintSize = 0;
       setQuizOrderPreference(savedOrder);
       setDrillMode(null);
@@ -1407,15 +1886,21 @@ export function renderQuiz() {
   const correctCount = items.filter((item, idx) => isQuestionCorrect(item.q, state.userAnswers[idx])).length;
   const flaggedSet = getFlaggedSet();
   const examPending = isExamPending();
+  const isFlashcards = state.quizViewMode === 'flashcards';
+  const fcDeck = isFlashcards ? getFlashcardDeck(items) : [];
+  const fcCounts = isFlashcards ? getFlashcardCounts(fcDeck) : null;
 
   updateQuizMeta();
   syncFlaggedButton();
   syncExamModeButton();
   syncStudyButton();
+  syncShortcutsHint();
 
   const scoreEl = document.getElementById('quiz-score-text');
   if (scoreEl) {
-    if (examPending) {
+    if (isFlashcards && fcCounts) {
+      scoreEl.textContent = `Mastered: ${fcCounts.mastered} / ${fcCounts.total} • Still Learning: ${fcCounts.learning}`;
+    } else if (examPending) {
       scoreEl.textContent = 'Exam Simulation — Score hidden until submission';
     } else {
       const scoreText = answeredCount >= 1
@@ -1434,35 +1919,52 @@ export function renderQuiz() {
 
   const answeredEl = document.getElementById('quiz-answered-text');
   if (answeredEl) {
-    answeredEl.textContent =
-      `Answered: ${answeredCount} / ${total} (${total > 0 ? Math.round((answeredCount / total) * 100) : 0}%)`;
+    if (isFlashcards && fcCounts) {
+      answeredEl.textContent =
+        `Rated: ${fcCounts.rated} / ${fcCounts.total} (${fcCounts.total > 0 ? Math.round((fcCounts.rated / fcCounts.total) * 100) : 0}%)`;
+    } else {
+      answeredEl.textContent =
+        `Answered: ${answeredCount} / ${total} (${total > 0 ? Math.round((answeredCount / total) * 100) : 0}%)`;
+    }
   }
   const progressEl = document.getElementById('quiz-progress');
   if (progressEl) {
-    progressEl.style.width = `${total > 0 ? (answeredCount / total) * 100 : 0}%`;
+    if (isFlashcards && fcCounts) {
+      progressEl.style.width = `${fcCounts.total > 0 ? (fcCounts.rated / fcCounts.total) * 100 : 0}%`;
+    } else {
+      progressEl.style.width = `${total > 0 ? (answeredCount / total) * 100 : 0}%`;
+    }
   }
   renderTimerDisplay();
   syncSearchWrap();
 
   // Numbered Navigator Pills
   const pillsEl = document.getElementById('quiz-pills');
+  const pillSource = isFlashcards ? fcDeck : items;
   if (pillsEl) {
     pillsEl.innerHTML = '';
-    items.forEach((item, idx) => {
+    pillSource.forEach((item, idx) => {
       const p = document.createElement('button');
       p.type = 'button';
       p.className = 'pill';
-      if (state.quizViewMode === 'single' && idx === state.currentQIndex) p.classList.add('active');
-      const picked = state.userAnswers[idx];
-      const hasAns = isAnswerPresent(item.q, picked);
-      if (hasAns) {
-        if (examPending) {
-          p.classList.add('answered');
-        } else {
-          p.classList.add(isQuestionCorrect(item.q, picked) ? 'correct' : 'wrong');
+      if (isFlashcards) {
+        if (!flashcardCompleted && idx === flashcardIndex) p.classList.add('active');
+        const rating = flashcardRatings[item.origIndex];
+        if (rating === 'mastered') p.classList.add('correct');
+        else if (rating === 'learning') p.classList.add('answered');
+      } else {
+        if (state.quizViewMode === 'single' && idx === state.currentQIndex) p.classList.add('active');
+        const picked = state.userAnswers[idx];
+        const hasAns = isAnswerPresent(item.q, picked);
+        if (hasAns) {
+          if (examPending) {
+            p.classList.add('answered');
+          } else {
+            p.classList.add(isQuestionCorrect(item.q, picked) ? 'correct' : 'wrong');
+          }
+        } else if (isExamMode() && state.examSubmitted) {
+          p.classList.add('wrong');
         }
-      } else if (isExamMode() && state.examSubmitted) {
-        p.classList.add('wrong');
       }
       if (flaggedSet.has(item.origIndex)) {
         p.classList.add('flagged');
@@ -1479,6 +1981,16 @@ export function renderQuiz() {
       }
       p.addEventListener('click', () => {
         clearAutoNextTimer();
+        if (isFlashcards) {
+          flashcardIndex = idx;
+          flashcardFlipped = false;
+          flashcardCompleted = false;
+          if (!flashcardSubsetOrigIndices) {
+            state.currentQIndex = idx;
+          }
+          renderQuiz();
+          return;
+        }
         state.quizViewMode = 'single';
         state.currentQIndex = idx;
         clearQuizSearch();
@@ -1489,7 +2001,7 @@ export function renderQuiz() {
       pillsEl.appendChild(p);
     });
   }
-  syncPillsCollapse(total);
+  syncPillsCollapse(pillSource.length, isFlashcards && fcCounts ? fcCounts.rated : answeredCount);
   syncExamSubmitBar(items);
 
   // Completion Summary
@@ -1509,6 +2021,12 @@ export function renderQuiz() {
     emptyCard.style.padding = '32px';
     emptyCard.innerHTML = '<p style="color:var(--text-steel);">This reviewer has no questions.</p>';
     bodyEl.appendChild(emptyCard);
+    return;
+  }
+
+  if (isFlashcards) {
+    if (navFooter) navFooter.classList.add('hidden');
+    renderFlashcardsView(bodyEl, items, flaggedSet);
     return;
   }
 
@@ -2049,7 +2567,12 @@ export function initQuiz(onBackToLibrary) {
   if (togglePillsBtn) {
     togglePillsBtn.addEventListener('click', () => {
       mobilePillsExpanded = !mobilePillsExpanded;
-      syncPillsCollapse(getActiveItems().length);
+      if (state.quizViewMode === 'flashcards') {
+        const fcDeck = getFlashcardDeck();
+        syncPillsCollapse(fcDeck.length, getFlashcardCounts(fcDeck).rated);
+      } else {
+        syncPillsCollapse(getActiveItems().length);
+      }
     });
   }
 
@@ -2089,6 +2612,21 @@ export function initQuiz(onBackToLibrary) {
     });
   }
 
+  const viewFlashcardsBtn = document.getElementById('btn-view-flashcards');
+  if (viewFlashcardsBtn) {
+    viewFlashcardsBtn.addEventListener('click', () => {
+      clearAutoNextTimer();
+      state.quizViewMode = 'flashcards';
+      flashcardFlipped = false;
+      if (!flashcardSubsetOrigIndices) {
+        flashcardIndex = state.currentQIndex || 0;
+      }
+      clearQuizSearch();
+      syncViewButtons();
+      renderQuiz();
+    });
+  }
+
   const quizSearchInput = document.getElementById('quiz-search');
   if (quizSearchInput) {
     quizSearchInput.addEventListener('input', () => {
@@ -2116,6 +2654,7 @@ export function initQuiz(onBackToLibrary) {
       state.userAnswers = {};
       draftInputs = {};
       state.currentQIndex = 0;
+      resetFlashcardState();
       state.quizItems = buildQuizItems(state.activeQuiz.questions || [], {
         shuffleQuestions: false,
         shuffleOptions: false
@@ -2146,6 +2685,7 @@ export function initQuiz(onBackToLibrary) {
       state.userAnswers = {};
       draftInputs = {};
       state.currentQIndex = 0;
+      resetFlashcardState();
       state.quizItems = buildQuizItems(state.activeQuiz.questions || [], {
         shuffleQuestions: true,
         shuffleOptions: true,
@@ -2191,6 +2731,8 @@ export function initQuiz(onBackToLibrary) {
       attemptSubmittedForSession = false;
       state.quizPracticeMode = isExamMode() ? 'study' : 'exam';
       state.examSubmitted = false;
+      examTimeLimitMinutes = 0;
+      examAutoSubmitting = false;
       if (isExamMode()) {
         state.studyMode = false;
       }
@@ -2207,6 +2749,25 @@ export function initQuiz(onBackToLibrary) {
         isExamMode()
           ? 'Exam Simulation ON: answers stay hidden until you click Submit Exam.'
           : 'Exam Simulation OFF: instant answer feedback restored.',
+        'info'
+      );
+    });
+  }
+
+  const examTimerSelect = document.getElementById('exam-timer-select');
+  if (examTimerSelect) {
+    examTimerSelect.addEventListener('change', () => {
+      if (!state.activeQuiz || !isExamMode() || state.examSubmitted) return;
+      const parsed = Number(examTimerSelect.value);
+      examTimeLimitMinutes = EXAM_TIMER_OPTIONS.includes(parsed) ? parsed : 0;
+      examAutoSubmitting = false;
+      resetAndStartQuizTimer(0);
+      updateQuizMeta();
+      saveQuizProgress();
+      showToast(
+        examTimeLimitMinutes > 0
+          ? `Exam countdown started: ${examTimeLimitMinutes} minutes remaining.`
+          : 'Exam timer set to unlimited.',
         'info'
       );
     });
@@ -2535,12 +3096,15 @@ export function initQuiz(onBackToLibrary) {
     window.addEventListener('app:session-expired', () => {
       clearAutoNextTimer();
       stopQuizTimer();
+      examTimeLimitMinutes = 0;
+      examAutoSubmitting = false;
+      resetFlashcardState();
       pendingReportContext = null;
       draftInputs = {};
     });
   }
 
-  // Single keyboard shortcut listener for Single View navigation, quick answer, next, and flag
+  // Single keyboard shortcut listener for Single View & Flashcards navigation, quick answer/flip, and flag
   if (!keyboardListenerAttached) {
     keyboardListenerAttached = true;
     const keyToOptionIdx = {
@@ -2560,7 +3124,54 @@ export function initQuiz(onBackToLibrary) {
         return;
       }
 
-      if (!state.activeQuiz || state.quizViewMode !== 'single') return;
+      if (!state.activeQuiz) return;
+
+      if (state.quizViewMode === 'flashcards') {
+        const fcDeck = getFlashcardDeck();
+        if (fcDeck.length === 0) return;
+
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          navigateFlashcard(-1);
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          navigateFlashcard(1);
+          return;
+        }
+        if (e.key === ' ' || e.key === 'Enter') {
+          const isOtherButton = active && active.tagName === 'BUTTON' && !active.disabled;
+          if (!isOtherButton && !flashcardCompleted) {
+            e.preventDefault();
+            toggleFlashcardFlip();
+          }
+          return;
+        }
+        const lowerFc = e.key.toLowerCase();
+        if (!flashcardCompleted && flashcardFlipped) {
+          if (lowerFc === '1') {
+            e.preventDefault();
+            rateCurrentFlashcard('learning');
+            return;
+          }
+          if (lowerFc === '2') {
+            e.preventDefault();
+            rateCurrentFlashcard('mastered');
+            return;
+          }
+        }
+        if (!flashcardCompleted && lowerFc === 'f') {
+          const fcItem = fcDeck[Math.max(0, Math.min(fcDeck.length - 1, flashcardIndex))];
+          if (fcItem) {
+            e.preventDefault();
+            toggleFlagForOrigIndex(fcItem.origIndex);
+          }
+        }
+        return;
+      }
+
+      if (state.quizViewMode !== 'single') return;
       const items = getActiveItems();
       if (items.length === 0) return;
 

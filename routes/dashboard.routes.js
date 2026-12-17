@@ -454,6 +454,51 @@ router.get('/', requireAuth, (req, res) => {
     }
   }
 
+  // User's 5 most recent study attempts (newest first)
+  const recentAttempts = allAttempts
+    .map((a, idx) => ({ a, idx }))
+    .filter(({ a }) => a && a.userId === user.id)
+    .sort((x, y) => {
+      const tsX = parseTimestampMs(x.a.completedAt || x.a.createdAt || x.a.timestamp || '');
+      const tsY = parseTimestampMs(y.a.completedAt || y.a.createdAt || y.a.timestamp || '');
+      if (tsY !== tsX) return tsY - tsX;
+      return y.idx - x.idx;
+    })
+    .slice(0, 5)
+    .map(({ a }) => {
+      const reviewer = a.reviewerId ? reviewersById.get(a.reviewerId) || null : null;
+      const canOpen = Boolean(reviewer && canAccessReviewerContent(db, user, reviewer));
+      const targetSectionId = (reviewer && reviewer.sectionId) || a.sectionId || null;
+      const section = targetSectionId ? sectionsById.get(targetSectionId) || null : null;
+      const mode = typeof a.mode === 'string' && a.mode ? a.mode : 'study';
+      const correctCount = Number(a.correctCount) || 0;
+      const answeredCount = Number(a.answeredCount) || 0;
+      const totalQuestions = Number(a.totalQuestions) || 0;
+      const denom =
+        mode === 'exam' && totalQuestions > 0
+          ? totalQuestions
+          : answeredCount > 0
+            ? answeredCount
+            : totalQuestions;
+      const pct = denom > 0 ? Math.round((correctCount / denom) * 100) : 0;
+
+      return {
+        id: a.id || null,
+        reviewerId: a.reviewerId || null,
+        reviewerTitle: reviewer && reviewer.title ? reviewer.title : 'Deleted Reviewer',
+        sectionName: section ? section.name : null,
+        mode,
+        correctCount,
+        answeredCount,
+        totalQuestions,
+        pct,
+        durationSeconds: Number(a.durationSeconds) || 0,
+        xpEarned: Number(a.xpEarned) || 0,
+        canOpen,
+        completedAt: a.completedAt || a.createdAt || a.timestamp || null
+      };
+    });
+
   res.json({
     user: {
       id: user.id,
@@ -469,7 +514,8 @@ router.get('/', requireAuth, (req, res) => {
     pinnedReviewers,
     recommendedReviewers,
     leaderboardPreview,
-    openReportsCount
+    openReportsCount,
+    recentAttempts
   });
 });
 

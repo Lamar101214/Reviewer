@@ -1062,6 +1062,63 @@ router.post('/:id/unlock', requireAuth, unlockLimiter, async (req, res) => {
   }
 });
 
+// POST /api/reviewers/:id/duplicate — Clone an accessible reviewer into caller's Personal Library
+router.post('/:id/duplicate', requireAuth, async (req, res) => {
+  try {
+    const user = req.currentUser;
+
+    const summary = await updateDB((draft) => {
+      const reviewer = (draft.reviewers || []).find(r => r && r.id === req.params.id);
+      if (!reviewer) {
+        const err = new Error('Reviewer not found.');
+        err.status = 404;
+        throw err;
+      }
+
+      if (!canAccessReviewerContent(draft, user, reviewer)) {
+        const err = new Error('You do not have access to duplicate this reviewer.');
+        err.status = 403;
+        throw err;
+      }
+
+      const clonedQuestions = JSON.parse(
+        JSON.stringify(Array.isArray(reviewer.questions) ? reviewer.questions : [])
+      );
+      const now = new Date().toISOString();
+      const baseTitle = toTrimmedString(reviewer.title) || 'Untitled Reviewer';
+
+      const copy = {
+        id: 'rev-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+        title: `${baseTitle} (Copy)`.slice(0, 200),
+        subject: reviewer.subject || 'General',
+        category: reviewer.category || 'General',
+        assessmentType: reviewer.assessmentType || 'Exam',
+        ownerId: user.id,
+        ownerUsername: user.displayName || user.username,
+        sectionId: null,
+        visibility: 'private',
+        isHidden: false,
+        isPinned: false,
+        isDistributed: false,
+        distributionPasswordHash: null,
+        shareCode: null,
+        questions: clonedQuestions,
+        createdAt: now,
+        updatedAt: now
+      };
+
+      draft.reviewers.unshift(copy);
+      return formatReviewerSummary(draft, user, copy);
+    });
+
+    res.status(201).json({ reviewer: summary });
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) console.error('Duplicate reviewer error:', err);
+    res.status(status).json({ error: err.message || 'Failed to duplicate reviewer.' });
+  }
+});
+
 // POST /api/reviewers — Create new reviewer (Personal, Section, or Legacy Admin Distributed)
 router.post('/', requireAuth, async (req, res) => {
   try {

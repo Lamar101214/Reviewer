@@ -991,6 +991,229 @@ describe('Multi-Section Platform Integration & Security Suite', () => {
     assert.equal(backupRes.text.includes('passwordHash'), false);
     assert.equal(backupRes.text.includes('distributionPasswordHash'), false);
   });
+
+  it('e2. POST /api/reviewers/:id/duplicate clones mixed 4-type reviewers into private Personal Library and blocks outsiders (403)', async () => {
+    const mixedQuestions = [
+      {
+        number: 1,
+        type: 'mcq',
+        question: 'Which protocol operates at the transport layer?',
+        options: { A: 'TCP', B: 'IP', C: 'ARP', D: 'ICMP' },
+        answer: 'A',
+        explanation: 'TCP is a Layer 4 transport protocol.'
+      },
+      {
+        number: 2,
+        type: 'true_false',
+        question: 'HTTPS encrypts HTTP traffic using TLS.',
+        answer: 'TRUE',
+        explanation: 'TLS provides transport encryption for HTTPS.'
+      },
+      {
+        number: 3,
+        type: 'identification',
+        question: 'Name the protocol that resolves domain names to IP addresses.',
+        answer: 'DNS',
+        acceptedAnswers: ['Domain Name System'],
+        explanation: 'DNS maps hostnames to IP addresses.'
+      },
+      {
+        number: 4,
+        type: 'matching',
+        question: 'Match each port to its default service.',
+        pairs: [
+          { left: 'Port 22', right: 'SSH' },
+          { left: 'Port 80', right: 'HTTP' },
+          { left: 'Port 443', right: 'HTTPS' }
+        ]
+      }
+    ];
+
+    // Section Officer creates a mixed 4-type reviewer in BSIT 3B
+    const createMixed = await apiFetch(baseUrl, '/api/reviewers', {
+      method: 'POST',
+      cookie: officer3BCookie,
+      body: {
+        title: 'IT302 Mixed Protocol Quiz',
+        subject: 'Networking',
+        sectionId: sec3B.id,
+        category: 'Quiz',
+        assessmentType: 'Quiz',
+        isPinned: true,
+        questions: mixedQuestions
+      }
+    });
+    assert.equal(createMixed.status, 201);
+    const origRev = createMixed.json.reviewer;
+    assert.equal(origRev.sectionId, sec3B.id);
+    assert.deepEqual(
+      [...origRev.questionTypes].sort(),
+      ['identification', 'matching', 'mcq', 'true_false']
+    );
+
+    // Authorized member Student A duplicates into Personal Library -> 201 private copy
+    const dupRes = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(origRev.id)}/duplicate`,
+      {
+        method: 'POST',
+        cookie: studentACookie
+      }
+    );
+    assert.equal(dupRes.status, 201);
+    const copySummary = dupRes.json.reviewer;
+    assert.ok(copySummary && copySummary.id && copySummary.id !== origRev.id);
+    assert.equal(copySummary.title, 'IT302 Mixed Protocol Quiz (Copy)');
+    assert.equal(copySummary.subject, 'Networking');
+    assert.equal(copySummary.category, 'Quiz');
+    assert.equal(copySummary.assessmentType, 'Quiz');
+    assert.equal(copySummary.ownerId, studentAId);
+    assert.equal(copySummary.sectionId, null, 'Duplicated copy must land in Personal Library (sectionId: null)');
+    assert.equal(copySummary.visibility, 'private', 'Duplicated copy must default to private visibility');
+    assert.equal(copySummary.isPinned, false);
+    assert.equal(copySummary.isHidden, false);
+    assert.equal(copySummary.isDistributed, false);
+    assert.equal(copySummary.questionCount, 4);
+    assert.deepEqual(
+      [...copySummary.questionTypes].sort(),
+      ['identification', 'matching', 'mcq', 'true_false']
+    );
+
+    // Fetch full duplicated copy and verify all 4 mixed question types were preserved intact
+    const copyFull = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(copySummary.id)}`,
+      { cookie: studentACookie }
+    );
+    assert.equal(copyFull.status, 200);
+    assert.deepEqual(copyFull.json.reviewer.questions, mixedQuestions);
+
+    // Private copy is strictly isolated from classmates (Student C gets 403)
+    const classmateCopy403 = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(copySummary.id)}`,
+      { cookie: studentCCookie }
+    );
+    assert.equal(classmateCopy403.status, 403);
+
+    // Verify original section reviewer remains completely untouched
+    const origAfter = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(origRev.id)}`,
+      { cookie: officer3BCookie }
+    );
+    assert.equal(origAfter.status, 200);
+    assert.equal(origAfter.json.reviewer.title, 'IT302 Mixed Protocol Quiz');
+    assert.equal(origAfter.json.reviewer.sectionId, sec3B.id);
+    assert.equal(origAfter.json.reviewer.ownerId, officer3BId);
+    assert.equal(origAfter.json.reviewer.isPinned, true);
+    assert.deepEqual(origAfter.json.reviewer.questions, mixedQuestions);
+
+    // Unauthorized outsider Student B gets 403 attempting to duplicate BSIT 3B's reviewer
+    const outsiderDup403 = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(origRev.id)}/duplicate`,
+      {
+        method: 'POST',
+        cookie: studentBCookie
+      }
+    );
+    assert.equal(outsiderDup403.status, 403);
+
+    // Missing reviewer returns 404
+    const missingDup404 = await apiFetch(
+      baseUrl,
+      '/api/reviewers/rev-does-not-exist/duplicate',
+      {
+        method: 'POST',
+        cookie: studentACookie
+      }
+    );
+    assert.equal(missingDup404.status, 404);
+  });
+
+  it('e3. GET /api/dashboard recentAttempts computes exam pct against totalQuestions and drill pct against answeredCount', async () => {
+    // Student B creates a personal 10-question reviewer so recentAttempts order & math are isolated and deterministic
+    const tenQuestions = makeSampleQuestions('EXAM10', 10);
+    const createTen = await apiFetch(baseUrl, '/api/reviewers', {
+      method: 'POST',
+      cookie: studentBCookie,
+      body: {
+        title: 'Timed Exam 10-Item Benchmark',
+        subject: 'Software Engineering',
+        category: 'Midterm',
+        questions: tenQuestions
+      }
+    });
+    assert.equal(createTen.status, 201);
+    const tenRev = createTen.json.reviewer;
+
+    // 1. Submit a drill (sprint) attempt: 1 correct out of 2 answered (from 5-item drill) -> pct = 50% (against answeredCount, NOT 20% against totalQuestions)
+    const drillAtt = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(tenRev.id)}/attempts`,
+      {
+        method: 'POST',
+        cookie: studentBCookie,
+        body: {
+          mode: 'sprint',
+          answeredCount: 2,
+          correctCount: 1,
+          totalQuestions: 5,
+          durationSeconds: 30,
+          missedOrigIndices: [1]
+        }
+      }
+    );
+    assert.equal(drillAtt.status, 201);
+
+    // 2. Submit a timed exam attempt (e.g., auto-submitted early): 1 correct out of 1 answered out of 10 total -> pct = 10% (against totalQuestions, NOT 100%)
+    const examAtt = await apiFetch(
+      baseUrl,
+      `/api/reviewers/${encodeURIComponent(tenRev.id)}/attempts`,
+      {
+        method: 'POST',
+        cookie: studentBCookie,
+        body: {
+          mode: 'exam',
+          answeredCount: 1,
+          correctCount: 1,
+          totalQuestions: 10,
+          durationSeconds: 60,
+          missedOrigIndices: []
+        }
+      }
+    );
+    assert.equal(examAtt.status, 201);
+
+    // Fetch dashboard for Student B and inspect recentAttempts
+    const dashB = await apiFetch(baseUrl, '/api/dashboard', { cookie: studentBCookie });
+    assert.equal(dashB.status, 200);
+    assert.ok(Array.isArray(dashB.json.recentAttempts), 'Dashboard must return recentAttempts array');
+    assert.ok(dashB.json.recentAttempts.length >= 2, 'Expected both exam and drill attempts in recentAttempts');
+    assert.ok(dashB.json.recentAttempts.length <= 5, 'recentAttempts must be capped at 5 entries');
+
+    const latestExam = dashB.json.recentAttempts[0];
+    assert.equal(latestExam.reviewerId, tenRev.id);
+    assert.equal(latestExam.reviewerTitle, 'Timed Exam 10-Item Benchmark');
+    assert.equal(latestExam.mode, 'exam');
+    assert.equal(latestExam.correctCount, 1);
+    assert.equal(latestExam.answeredCount, 1);
+    assert.equal(latestExam.totalQuestions, 10);
+    assert.equal(latestExam.pct, 10, 'Exam mode pct must divide correctCount by totalQuestions (1/10 = 10%, not 100%)');
+    assert.equal(latestExam.canOpen, true);
+    assert.ok(typeof latestExam.completedAt === 'string' && latestExam.completedAt.length > 0);
+
+    const prevDrill = dashB.json.recentAttempts[1];
+    assert.equal(prevDrill.reviewerId, tenRev.id);
+    assert.equal(prevDrill.mode, 'sprint');
+    assert.equal(prevDrill.correctCount, 1);
+    assert.equal(prevDrill.answeredCount, 2);
+    assert.equal(prevDrill.totalQuestions, 5);
+    assert.equal(prevDrill.pct, 50, 'Drill mode pct must divide correctCount by answeredCount (1/2 = 50%, not 20%)');
+    assert.equal(prevDrill.canOpen, true);
+    assert.ok(typeof prevDrill.completedAt === 'string' && prevDrill.completedAt.length > 0);
+  });
 });
 
 describe('f. Supabase Schema, Migration Script & 12-Module Frontend Integrity', () => {
@@ -1187,5 +1410,51 @@ describe('f. Supabase Schema, Migration Script & 12-Module Frontend Integrity', 
       }
     }
     assert.deepEqual(brokenImports, [], `Broken ES module imports: ${JSON.stringify(brokenImports)}`);
+  });
+
+  it('frontend includes Flashcards, Exam Timer, Recent Sessions, Joined Sections label, Duplicate action, and intact music player', () => {
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
+    const mainJs = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'main.js'), 'utf8');
+    const libraryJs = fs.readFileSync(path.join(ROOT_DIR, 'public', 'js', 'library.js'), 'utf8');
+    const playerJsPath = path.join(ROOT_DIR, 'public', 'js', 'player.js');
+    const audioDir = path.join(ROOT_DIR, 'public', 'audio');
+
+    for (const requiredId of [
+      'btn-view-flashcards',
+      'exam-timer-select',
+      'dashboard-recent-card',
+      'dashboard-recent-attempts',
+      'music-player'
+    ]) {
+      assert.match(
+        html,
+        new RegExp(`(?<![A-Za-z0-9_-])id=["']${requiredId}["']`),
+        `public/index.html must contain #${requiredId}`
+      );
+    }
+
+    assert.ok(
+      html.includes('All Joined Sections — Only Yours'),
+      'public/index.html must contain "All Joined Sections — Only Yours"'
+    );
+    assert.ok(
+      mainJs.includes('All Joined Sections — Only Yours'),
+      'public/js/main.js must contain "All Joined Sections — Only Yours"'
+    );
+    assert.ok(
+      libraryJs.includes('Duplicate to My Library'),
+      'public/js/library.js must contain "Duplicate to My Library"'
+    );
+
+    assert.ok(fs.existsSync(playerJsPath), 'public/js/player.js must exist');
+    assert.match(
+      mainJs,
+      /import\s*\{[^}]*initMusicPlayer[^}]*\}\s*from\s*['"]\.\/player\.js['"]/,
+      'public/js/main.js must import initMusicPlayer from ./player.js'
+    );
+    assert.ok(
+      fs.existsSync(audioDir) && fs.readdirSync(audioDir).some((f) => f.endsWith('.mp3')),
+      'public/audio/ must remain intact with audio tracks'
+    );
   });
 });

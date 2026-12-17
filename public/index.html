@@ -155,7 +155,7 @@
         <div class="section-context-picker">
           <label for="active-section-select" class="section-context-label">Active Section</label>
           <select id="active-section-select" aria-label="Active Section">
-            <option value="all">All My Sections</option>
+            <option value="all">All Joined Sections — Only Yours (0)</option>
           </select>
         </div>
         <div class="section-context-actions">
@@ -198,6 +198,13 @@
               </div>
               <div id="dashboard-leaderboard-preview" class="dashboard-leaderboard-preview"></div>
               <button type="button" id="btn-dash-full-leaderboard" class="btn-secondary btn-sm btn-block">View Full Leaderboard →</button>
+            </div>
+
+            <div id="dashboard-recent-card" class="card dashboard-recent-card">
+              <div class="dashboard-recent-header">
+                <h3 class="section-title">Recent Study Sessions</h3>
+              </div>
+              <div id="dashboard-recent-attempts" class="dashboard-recent-attempts"></div>
             </div>
           </aside>
         </div>
@@ -721,6 +728,10 @@
                   <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
                   <span>All Questions</span>
                 </button>
+                <button type="button" id="btn-view-flashcards" class="btn-secondary btn-sm">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="16" height="12" rx="2"/><path d="M6 2h14a2 2 0 0 1 2 2v10"/></svg>
+                  <span>Flashcards</span>
+                </button>
               </div>
 
               <div class="segmented-group" role="group" aria-label="Question order">
@@ -737,6 +748,12 @@
               <div class="quiz-control-group quiz-toggles" role="group" aria-label="Study options">
                 <button type="button" id="btn-study-mode" class="btn-secondary btn-sm">Study Mode: OFF</button>
                 <button type="button" id="btn-mode-exam" class="btn-secondary btn-sm">Exam Sim: OFF</button>
+                <select id="exam-timer-select" class="quiz-sprint-select hidden" aria-label="Exam time limit">
+                  <option value="0">Timer: Unlimited</option>
+                  <option value="15">Limit: 15 min</option>
+                  <option value="30">Limit: 30 min</option>
+                  <option value="60">Limit: 60 min</option>
+                </select>
                 <button type="button" id="btn-auto-next" class="btn-secondary btn-sm">Auto-Next: OFF</button>
                 <select id="quiz-sprint-select" class="quiz-sprint-select" aria-label="Practice session size">
                   <option value="0">All Questions</option>

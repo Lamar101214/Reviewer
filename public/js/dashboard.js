@@ -48,6 +48,91 @@ function getRankBadgeClass(rank) {
   return 'lb-rank-badge';
 }
 
+function formatAttemptMode(mode) {
+  const normalized = String(mode || 'study').trim().toLowerCase();
+  if (normalized === 'exam') return { label: 'Exam', cls: 'recent-mode-exam' };
+  if (normalized === 'sprint') return { label: 'Sprint', cls: 'recent-mode-sprint' };
+  if (normalized === 'missed') return { label: 'Missed', cls: 'recent-mode-missed' };
+  if (normalized === 'flagged') return { label: 'Flagged', cls: 'recent-mode-flagged' };
+  if (normalized === 'weakest') return { label: 'Weakest', cls: 'recent-mode-missed' };
+  return { label: 'Study', cls: 'recent-mode-study' };
+}
+
+function formatRelativeTime(isoString) {
+  const ts = Date.parse(isoString || '');
+  if (!Number.isFinite(ts)) return '';
+  const diffMs = Date.now() - ts;
+  if (diffMs < 60_000) return 'Just now';
+  const diffMins = Math.floor(diffMs / 60_000);
+  if (diffMins < 60) return `${diffMins}m ago`;
+  const diffHours = Math.floor(diffMs / 3_600_000);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffMs / 86_400_000);
+  if (diffDays === 1) return 'Yesterday';
+  try {
+    return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  } catch {
+    return '';
+  }
+}
+
+function renderRecentAttempts(recentAttempts) {
+  const container = document.getElementById('dashboard-recent-attempts');
+  if (!container) return;
+
+  const list = Array.isArray(recentAttempts)
+    ? recentAttempts.filter(item => item && typeof item === 'object').slice(0, 5)
+    : [];
+
+  if (list.length === 0) {
+    container.innerHTML = '<p class="recent-empty-hint">Complete a review session to track your history here.</p>';
+    return;
+  }
+
+  container.innerHTML = list
+    .map((attempt) => {
+      const title = String(attempt.reviewerTitle || 'Deleted Reviewer');
+      const safeTitle = escapeHtml(title);
+      const safeId = escapeHtml(attempt.reviewerId || '');
+      const modeNormalized = String(attempt.mode || 'study').trim().toLowerCase();
+      const modeInfo = formatAttemptMode(modeNormalized);
+      const totalQs = Math.max(0, Math.floor(Number(attempt.totalQuestions) || 0));
+      const answered = Math.max(0, Math.floor(Number(attempt.answeredCount) || 0));
+      const correct = Math.max(0, Math.floor(Number(attempt.correctCount) || 0));
+      const denom = (modeNormalized === 'exam' && totalQs > 0)
+        ? totalQs
+        : (answered || totalQs || 0);
+      const rawPct = attempt.pct != null && Number.isFinite(Number(attempt.pct))
+        ? Number(attempt.pct)
+        : (denom > 0 ? Math.round((correct / denom) * 100) : 0);
+      const pct = Math.max(0, Math.min(100, Math.round(rawPct)));
+      const scoreCls = pct >= 80
+        ? 'recent-score-high'
+        : (pct >= 60 ? 'recent-score-mid' : 'recent-score-low');
+      const xpEarned = Math.max(0, Math.floor(Number(attempt.xpEarned) || 0));
+      const relTime = formatRelativeTime(attempt.completedAt || attempt.createdAt);
+      const canOpen = Boolean(attempt.canOpen && attempt.reviewerId);
+
+      const innerHtml = `
+        <div class="recent-attempt-top">
+          <span class="recent-attempt-title">${safeTitle}</span>
+          <span class="recent-score-badge ${scoreCls}">${correct}/${denom} (${pct}%)</span>
+        </div>
+        <div class="recent-attempt-meta">
+          <span class="recent-mode-pill ${modeInfo.cls}">${escapeHtml(modeInfo.label)}</span>
+          <span class="recent-xp-pill">+${xpEarned} XP</span>
+          ${relTime ? `<span class="recent-time">${escapeHtml(relTime)}</span>` : ''}
+        </div>
+      `;
+
+      if (canOpen) {
+        return `<button type="button" class="recent-attempt-item is-openable" data-action="open-attempt" data-id="${safeId}" title="Open ${safeTitle}">${innerHtml}</button>`;
+      }
+      return `<div class="recent-attempt-item is-unavailable">${innerHtml}</div>`;
+    })
+    .join('');
+}
+
 function renderAnnouncements(announcements) {
   const container = document.getElementById('dashboard-announcements');
   if (!container) return;
@@ -404,6 +489,7 @@ export async function refreshDashboard() {
     renderDashboardStats(data.stats, data.leaderboardPreview);
     renderContinueGrid(data);
     renderLeaderboardPreview(data.leaderboardPreview);
+    renderRecentAttempts(data.recentAttempts);
   } catch (err) {
     console.error('Dashboard load error:', err);
     showToast(err.message || 'Failed to load dashboard.', 'error');
@@ -464,6 +550,18 @@ export function initDashboard(navigateToView) {
         await openQuizById(id);
       } else if (action === 'unlock') {
         openUnlockModal(id, title || 'Reviewer');
+      }
+    });
+  }
+
+  const recentAttemptsEl = document.getElementById('dashboard-recent-attempts');
+  if (recentAttemptsEl) {
+    recentAttemptsEl.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-action="open-attempt"][data-id]');
+      if (!btn) return;
+      const revId = btn.dataset.id;
+      if (revId) {
+        await openQuizById(revId);
       }
     });
   }

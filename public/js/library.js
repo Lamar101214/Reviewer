@@ -11,6 +11,7 @@ let userExplicitlyPickedTab = false;
 let lastSeenSectionId = 'all';
 let dropdownListenersAttached = false;
 let sessionResetAttached = false;
+const duplicatingIds = new Set();
 
 export function isValidSavedAnswer(val) {
   if (typeof val === 'string') return val.trim().length > 0;
@@ -651,6 +652,11 @@ export function renderLibrary() {
         `<button type="button" data-action="move" data-id="${safeId}">Move to Section...</button>`
       );
     }
+    if (rev.isUnlocked) {
+      menuItems.push(
+        `<button type="button" class="card-dropdown-item" data-action="duplicate" data-id="${safeId}">Duplicate to My Library</button>`
+      );
+    }
     if (canEdit) {
       menuItems.push(
         `<button type="button" data-action="toggle-hide" data-id="${safeId}" data-hidden="${rev.isHidden ? 'true' : 'false'}">${rev.isHidden ? 'Publish' : 'Hide Draft'}</button>`
@@ -768,6 +774,7 @@ export function initLibrary() {
       pendingAdminDistId = null;
       pendingMoveReviewerId = null;
       pendingMoveReviewerHasLock = false;
+      duplicatingIds.clear();
       state.publicReviewers = [];
       state.sharedReviewers = [];
       closeAllCardDropdowns();
@@ -855,6 +862,20 @@ export function initLibrary() {
         const targetRev = findReviewerById(id);
         if (targetRev) {
           openMoveReviewerModal(targetRev);
+        }
+      } else if (action === 'duplicate') {
+        if (!id || duplicatingIds.has(id)) return;
+        duplicatingIds.add(id);
+        try {
+          await api(`/api/reviewers/${encodeURIComponent(id)}/duplicate`, {
+            method: 'POST'
+          });
+          await refreshLibrary();
+          showToast('Copied to My Personal Library!', 'success');
+        } catch (err) {
+          showToast(err.message || 'Failed to duplicate reviewer.', 'error');
+        } finally {
+          duplicatingIds.delete(id);
         }
       } else if (action === 'toggle-hide') {
         const nextHidden = hidden !== 'true';
